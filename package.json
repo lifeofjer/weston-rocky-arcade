@@ -7,6 +7,7 @@
     "test:play": "node server/play-together.test.mjs",
     "test:race": "node scripts/test-race-city.mjs",
     "test:race-life": "node scripts/test-race-city-life.mjs",
+    "test:race-hop": "node scripts/test-race-city-hop.mjs",
     "test:catlife": "node scripts/test-cat-life-city.mjs",
     "test:air": "node scripts/test-cat-airplane-pilot.mjs",
     "test:parkour": "node scripts/test-cat-parkour.mjs",
