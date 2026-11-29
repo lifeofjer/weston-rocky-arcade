@@ -107,6 +107,8 @@ button.on{background:#ff4040;border-color:#fff}
 #nub{position:absolute;left:45px;top:45px;width:40px;height:40px;border-radius:50%;background:#ffd21e;border:3px solid #000}
 #padBtns{position:absolute;right:14px;bottom:190px;display:flex;flex-direction:column;gap:8px;pointer-events:auto}
 #padBtns button{min-width:88px}
+#padOut{min-width:132px;min-height:64px;font-size:18px;background:#ff8a1e}
+#padJump{min-width:96px;background:#4cff6a}
 #padAir{display:flex;flex-direction:column;gap:6px}
 #padAir .row{display:flex;gap:6px;justify-content:flex-end}
 #padAir button{min-width:64px;font-size:12px;padding:8px 6px}
@@ -201,7 +203,7 @@ body.split #stats{left:8px;top:88px;font-size:11px;max-width:42vw}
     <div class="vnm" id="vname1">🚗</div>
     <button class="newCar pe" id="newCarBtn1">NEW CAR · RESET</button>
     <div class="speedo"><div class="dial"><div class="mph" id="mph1">0</div><div class="mphl" id="mphl1">MPH</div></div></div>
-    <div class="legend" id="legend1"><b>P1 KEYS</b><br><b>WASD</b> drive · <b>F</b> fly · <b>SHIFT</b> boost<br><b>Q/E</b> roll · <b>X</b> flip · <b>R</b> new car</div>
+    <div class="legend" id="legend1"><b>P1 KEYS</b><br><b>WASD</b> drive · <b>E</b> hop out · <b>F</b> fly · <b>SHIFT</b> boost<br><b>Q</b> roll · <b>X</b> flip · <b>R</b> new car</div>
     <div class="prompt hidden" id="prompt1"></div>
   </div>
   <div class="half R">
@@ -209,7 +211,7 @@ body.split #stats{left:8px;top:88px;font-size:11px;max-width:42vw}
     <div class="vnm" id="vname2">🚗</div>
     <button class="newCar pe" id="newCarBtn2">NEW CAR · RESET</button>
     <div class="speedo"><div class="dial"><div class="mph" id="mph2">0</div><div class="mphl" id="mphl2">MPH</div></div></div>
-    <div class="legend" id="legend2"><b>P2 KEYS</b><br><b>ARROWS</b> drive · <b>L</b> fly · <b>ENTER</b> or <b>/</b> boost<br><b>, .</b> roll · <b>M</b> flip · <b>P</b> new car</div>
+    <div class="legend" id="legend2"><b>P2 KEYS</b><br><b>ARROWS</b> drive · <b>U</b> hop out · <b>L</b> fly · <b>ENTER</b> or <b>/</b> boost<br><b>, .</b> roll · <b>M</b> flip · <b>P</b> new car</div>
     <div class="prompt hidden" id="prompt2"></div>
   </div>
 </div>
@@ -254,7 +256,7 @@ body.split #stats{left:8px;top:88px;font-size:11px;max-width:42vw}
   <h3>Flying the Roadster</h3>
   <p>F or Y toggles rockets on. While flying, the car holds altitude until you climb, dive, or turn fly off. Then it glides. A wheels-down landing keeps driving; a bad landing can still crash. The Volt Sky Roadster can also GRIP walls (G) and drive up buildings.</p>
   <h3>Cat life in the city</h3>
-  <p>Walk the orange tabby. Houses have lit rooms and real stairs to a second floor. Every car costs 20 coins. Ride city buses. Shop inside Bullseye Mart: sliding doors, price tags, a cart, and a cashier. Nest Realty sells Palm Villa. A Haul-It box truck moves your stuff.</p>
+  <p>Press E or the big HOP OUT button anytime — even after a crash — and you are the orange tabby. Your car stays parked right there. WASD walk, SHIFT run, SPACE jump. Walk back and press E or HOP IN. Stuck on train tracks? Hop out, then hop back in for a friendly tow. Houses have lit rooms and real stairs. Every car costs 20 coins. Ride city buses. Shop inside Bullseye Mart. Nest Realty sells Palm Villa. A Haul-It box truck moves your stuff.</p>
   <h3>Crashes and helpers</h3>
   <p>A hard crash can catch fire. You see FIRE! Help is coming, plus a compass marker. Fire trucks follow the roads to find it, then firefighters spray it out. A very hard crash sends an ambulance; Doctor Cat bandages you at the hospital and you walk out healed. Slow down at corners!</p>
   <h3>Car models</h3>
@@ -283,7 +285,8 @@ body.split #stats{left:8px;top:88px;font-size:11px;max-width:42vw}
   <div id="padBtns">
     <button id="padNewCar" style="background:#2a6cff">NEW CAR</button>
     <button id="padAct" style="background:#1faa4a">ENTER</button>
-    <button id="padOut">GET OUT</button>
+    <button id="padOut">HOP OUT</button>
+    <button id="padJump">JUMP</button>
     <button id="padFly">FLY</button>
     <button id="padGrip">GRIP</button>
     <button id="padBoost">BOOST</button>
@@ -317,14 +320,14 @@ window.addEventListener('unhandledrejection', function(ev){ (window.RACE_ERRS = 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeRoster, carKind, findRosterIndex, createVehicleSystem, wreckDeform, popChance } from './arcade-cars.js?v=race9';
-import { installKit } from './race-city-kit.js?v=race9';
-import { loadCarKit } from './race-city-gltf.js?v=race9';
-import { makeWorldMats, decorateRoads, loadHdris, setupLook } from './race-city-look.js?v=race9';
+import { makeRoster, carKind, findRosterIndex, createVehicleSystem, wreckDeform, popChance } from './arcade-cars.js?v=race10';
+import { installKit } from './race-city-kit.js?v=race10';
+import { loadCarKit } from './race-city-gltf.js?v=race10';
+import { makeWorldMats, decorateRoads, loadHdris, setupLook } from './race-city-look.js?v=race10';
 import { makeCat } from '../shared/tabby-cat.js';
 import { resolveArcadeTheme } from '../shared/arcade-theme.js';
 import { installChristmasCity, raceCityRoads, raceCityPlowRoutes } from '../shared/christmas-city.js?v=xmas2';
-import { installRaceCityLife } from './race-city-life.js?v=race9';
+import { installRaceCityLife } from './race-city-life.js?v=race10';
 
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -811,7 +814,7 @@ function setFlight(e, on){
     if(Math.abs(e.fwd)<12){ e.fwd=16; e.V.set(Math.sin(e.yaw)*e.fwd,0,Math.cos(e.yaw)*e.fwd); }
     popup(e===p2
       ? 'P2 FLYING!<small>UP/DOWN climb dive · LEFT/RIGHT steer · , . roll · M flip · L to glide</small>'
-      : 'FLYING!<small>W/S climb dive · A/D steer · Q/E roll · X flip · F to glide</small>');
+      : 'FLYING!<small>W/S climb dive · A/D steer · Q + roll pads · E hop out · X flip · F to glide</small>');
     say('Fly fly! Stay in the sky!');
   } else if(e.air){
     popup('GLIDE!<small>land on your wheels to keep driving</small>');
@@ -1023,14 +1026,18 @@ function confirmNewCar(){
 }
 
 function becomeCat(slot=1){
+  if(LIFE) return LIFE.hopOut(slot);
   if(formOf(slot)==='cat') return;
   const e=entOf(slot);
   if(slot===2) p2form='cat'; else form='cat';
   if(e){
     e.flying=false; e.air=false; e.vy=0; e.fwd=0;
     if(e.V) e.V.set(0,0,0);
-    if(e.mode==='drive') e.mode='parked';
-    if(!splitOn) e.G.visible=false;
+    if(e.v) e.v.set(0,0,0);
+    if(e.mode==='drive' || e.mode==='tumble') e.mode='parked';
+    e.G.visible=true;
+    e.G.rotation.set(0, e.yaw||0, 0);
+    e.G.position.y=e.com||0.4;
     if(slot===1) paintFlyPad();
   }
   let kitty=catOf(slot);
@@ -1040,20 +1047,20 @@ function becomeCat(slot=1){
   }
   kitty.visible=true;
   const P=e?e.G.position:new V3();
-  kitty.position.set(P.x,0,P.z); kitty.rotation.y=e?e.yaw:0;
+  kitty.position.set(P.x+2.2,0,P.z); kitty.rotation.y=e?e.yaw:0;
   hidePrompt(slot);
   const label='🐱 ORANGE TABBY';
   if(splitOn) $(slot===2?'vname2':'vname1').textContent=label;
   else $('vname').textContent=label;
-  setHelp(); meow(); popup(slot===2?'P2 CAT MODE!<small>arrows walk · ENTER near a car to drive</small>':'CAT MODE!<small>walk into houses, Bullseye Mart, buses · ENTER near a car to drive</small>');
+  setHelp(); meow(); popup(slot===2?'P2 HOP OUT!<small>arrows walk · U hop back in</small>':'HOP OUT!<small>WASD walk · SPACE jump · E hop back in · your car stays parked</small>');
 }
 
 function hopIn(e, slot=1){
+  if(LIFE) return LIFE.hopInOwned(e, slot);
   const kitty=catOf(slot);
   const mine=entOf(slot);
-  const other=slot===2?me:p2;
-  const car=e || ents.find(x=>!x.isTrain && x!==other && x.G.visible!==false && kitty && Math.hypot(x.G.position.x-kitty.position.x, x.G.position.z-kitty.position.z)<6);
-  if(!car && mine){
+  const car=e || (kitty && mine && Math.hypot(mine.G.position.x-kitty.position.x, mine.G.position.z-kitty.position.z)<7 ? mine : null);
+  if(!car && mine && kitty && Math.hypot(mine.G.position.x-kitty.position.x, mine.G.position.z-kitty.position.z)<10){
     mine.G.visible=true; mine.mode='drive'; mine.crush=0;
     if(slot===2) p2form='car'; else form='car';
     if(kitty) kitty.visible=false;
@@ -1086,7 +1093,7 @@ function buyItem(id, cost){
 }
 
 const keys={}; let touchSteer=0, touchGas=0;
-let padBoost=false, padBrake=false, padClimb=false, padDive=false, padSteerL=false, padSteerR=false, padFlip=false, padRollL=false, padRollR=false;
+let padBoost=false, padBrake=false, padClimb=false, padDive=false, padSteerL=false, padSteerR=false, padFlip=false, padRollL=false, padRollR=false, padJump=false;
 function inputOf(slot){
   if(!splitOn){
     return {
@@ -1098,7 +1105,7 @@ function inputOf(slot){
       brake: !!(keys.Space||padBrake),
       flip: !!(keys.KeyX||padFlip),
       rollL: !!(keys.KeyQ||padRollL),
-      rollR: !!(keys.KeyE||padRollR),
+      rollR: !!padRollR,
     };
   }
   if(slot===2){
@@ -1117,7 +1124,7 @@ function inputOf(slot){
     brake: !!(keys.Space||padBrake),
     flip: !!(keys.KeyX||padFlip),
     rollL: !!(keys.KeyQ||padRollL),
-    rollR: !!(keys.KeyE||padRollR),
+    rollR: !!padRollR,
   };
 }
 function drivePlayer(e,dt,ctl){
@@ -1297,6 +1304,9 @@ function trainHits(){
     const hl=p.len/2, c=p.c, h=p.h, n=_v.set(h.z,0,-h.x);
     for(const e of ents){
       if(e.isTrain || e.cd>0) continue;
+      if(e===me && form==='cat') continue;
+      if(e===p2 && p2form==='cat') continue;
+      if((e===me || e===p2) && Math.abs(e.G.position.z-train.z)<2.5 && Math.abs(e.fwd||0)<3.2 && (!e.V || e.V.length()<4)) continue;
       const ex=e.G.position.x-c.x, ez=e.G.position.z-c.z;
       if(Math.abs(ex)>hl+10 || Math.abs(ez)>4) continue;
       const u=ex*h.x+ez*h.z, w=ex*n.x+ez*n.z;
@@ -1413,7 +1423,7 @@ function startSplitPlay(){
 
 function spawnPlayer(ci,x,z,yaw){
   if(me && me.mode==='drive'){ me.mode='parked'; me.fwd=0; }
-  me=newCar(ci,x,z,yaw,'drive'); me.fwd=0; form='car';
+  me=newCar(ci,x,z,yaw,'drive'); me.fwd=0; me.hopKeep=true; form='car';
   hidePrompt(1);
   const nm='🚗 '+ROSTER[ci].name;
   $('vname').textContent=nm;
@@ -1423,7 +1433,7 @@ function spawnPlayer(ci,x,z,yaw){
 }
 function spawnP2(ci,x,z,yaw){
   if(p2 && p2.mode==='drive'){ p2.mode='parked'; p2.fwd=0; }
-  p2=newCar(ci,x,z,yaw,'drive'); p2.fwd=0; p2form='car';
+  p2=newCar(ci,x,z,yaw,'drive'); p2.fwd=0; p2.hopKeep2=true; p2form='car';
   if($('prompt2')) $('prompt2').classList.add('hidden');
   if($('vname2')) $('vname2').textContent='🚗 '+ROSTER[ci].name;
   camera2.position.copy(p2.G.position).add(new V3(-Math.sin(yaw)*12,5,-Math.cos(yaw)*12));
@@ -1468,9 +1478,9 @@ function setPlayMode(mode, opts={}){
 function setHelp(){
   if(splitOn){ $('help').classList.add('hidden'); return; }
   if(form==='bus') $('help').innerHTML='<b>ENTER</b> hop off at a bus stop · ride around the city';
-  else if(form==='cat') $('help').innerHTML='<b>WASD / arrows</b> walk · <b>ENTER</b> house, mart, bus, cart, hop in · gold coins refill · every car is 20 coins';
-  else if(me && canFlyDef(me.def)) $('help').innerHTML='<b>WASD / arrows</b> drive · <b>SPACE</b> brake · <b>SHIFT</b> rocket boost (never runs out) · <b>F / Y</b> toggle FLY · <b>G</b> wall grip · in air: <b>W/S</b> climb/dive · <b>A/D</b> steer · <b>Q/E</b> roll · <b>X</b> flip · F again to glide, land on wheels · <b>H</b> horn · <b>C</b> camera · <b>R</b> NEW CAR<br>Hint: <b>boost on straights, brake before corners</b> · after a crash: NEW CAR or be the cat';
-  else $('help').innerHTML='<b>WASD / arrows</b> drive · <b>SPACE</b> brake · <b>SHIFT</b> rocket boost (never runs out) · <b>F / ENTER</b> get out · <b>H</b> horn · <b>C</b> camera · <b>R</b> NEW CAR<br>Hint: <b>boost on straights, brake before corners</b> · after a crash: NEW CAR or be the cat';
+  else if(form==='cat') $('help').innerHTML='<b>WASD / arrows</b> walk · <b>SHIFT</b> run · <b>SPACE</b> jump · <b>E</b> hop in your parked car · <b>ENTER</b> house, mart, bus · gold coins refill · every car is 20 coins';
+  else if(me && canFlyDef(me.def)) $('help').innerHTML='<b>WASD / arrows</b> drive · <b>E</b> hop out anytime · <b>SPACE</b> brake · <b>SHIFT</b> rocket boost (never runs out) · <b>F / Y</b> toggle FLY · <b>G</b> wall grip · in air: <b>W/S</b> climb/dive · <b>A/D</b> steer · <b>Q</b> + roll pads · <b>X</b> flip · F again to glide, land on wheels · <b>H</b> horn · <b>C</b> camera · <b>R</b> NEW CAR<br>Hint: <b>boost on straights, brake before corners</b> · stuck on tracks: hop out, then hop in for a tow';
+  else $('help').innerHTML='<b>WASD / arrows</b> drive · <b>E</b> hop out anytime · <b>SPACE</b> brake · <b>SHIFT</b> rocket boost (never runs out) · <b>H</b> horn · <b>C</b> camera · <b>R</b> NEW CAR<br>Hint: <b>boost on straights, brake before corners</b> · after a crash: hop out as the cat, or NEW CAR';
 }
 
 let camMode=0, orbitA=0, shake=0, popT=0, camFreeze=false, orbitB=1.7;
@@ -1568,7 +1578,7 @@ function simStep(rdt){
     const lim=Q.level>=2?240:140;
     const d=P.distanceTo(camera.position);
     const d2=splitOn?P.distanceTo(camera2.position):1e9;
-    if(e===me || e===p2) e.G.visible = formOf(slotOf(e))==='car' || splitOn;
+    if(e===me || e===p2) e.G.visible = true;
     else e.G.visible = d<lim || d2<lim;
   }
   carCars(); updateLoose(dt); updateShards(dt); SPARK.update(dt); FIRE.update(dt); SMOKE.update(dt);
@@ -1691,6 +1701,20 @@ addEventListener('keydown',ev=>{
     if(splitPick){ splitPick=0; paintSelChrome(); setSel(p1ci); return; }
     goMaps();
   }
+  else if(ev.code==='KeyE'){
+    if(screen==='play'){
+      if(LIFE) LIFE.hopToggle(1);
+      else if(form==='car') becomeCat(1);
+      else hopIn(null, 1);
+    }
+  }
+  else if(ev.code==='KeyU'){
+    if(splitOn && screen==='play'){
+      if(LIFE) LIFE.hopToggle(2);
+      else if(p2form==='car') becomeCat(2);
+      else hopIn(null, 2);
+    }
+  }
   else if(ev.code==='KeyF' || ev.code==='KeyY'){ if(screen==='play' && me && form==='car') toggleFlight(me); }
   else if(ev.code==='KeyG'){ if(screen==='play' && me && form==='car' && LIFE) LIFE.toggleGrip(me); }
   else if(ev.code==='KeyL'){ if(splitOn && screen==='play' && p2 && p2form==='car') toggleFlight(p2); }
@@ -1715,10 +1739,7 @@ addEventListener('keydown',ev=>{
     else if(form==='cat') hopIn();
   }
   else if(ev.code==='Space'){
-    if(splitOn && form==='cat' && cat){
-      if(inTarget(cat.position.x,cat.position.z)) openShop();
-      else hopIn(null, 1);
-    }
+    if(splitOn && form==='cat' && cat && inTarget(cat.position.x,cat.position.z)) openShop();
   }
 });
 addEventListener('keyup',ev=>{ keys[ev.code]=false; });
@@ -1772,14 +1793,14 @@ $('shop').addEventListener('click', ev=>{
   const end=()=>{ pid=null; nub.style.left='45px'; nub.style.top='45px'; touchSteer=0; touchGas=0; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   const hold=(id, set)=>{ const el=$(id); if(!el) return; el.addEventListener('pointerdown', e=>{ e.preventDefault(); set(true); }); el.addEventListener('pointerup', ()=>set(false)); el.addEventListener('pointerleave', ()=>set(false)); el.addEventListener('pointercancel', ()=>set(false)); };
-  hold('padBoost', v=>padBoost=v); hold('padBrake', v=>padBrake=v);
+  hold('padBoost', v=>padBoost=v); hold('padBrake', v=>padBrake=v); hold('padJump', v=>padJump=v);
   hold('padClimb', v=>padClimb=v); hold('padDive', v=>padDive=v);
   hold('padSteerL', v=>padSteerL=v); hold('padSteerR', v=>padSteerR=v);
   hold('padFlip', v=>padFlip=v); hold('padRollL', v=>padRollL=v); hold('padRollR', v=>padRollR=v);
   $('padFly').addEventListener('pointerdown', e=>{ e.preventDefault(); if(me && form==='car') toggleFlight(me); });
   if($('padGrip')) $('padGrip').addEventListener('pointerdown', e=>{ e.preventDefault(); if(me && form==='car' && LIFE) LIFE.toggleGrip(me); });
   if($('padAct')) $('padAct').addEventListener('pointerdown', e=>{ e.preventDefault(); if(LIFE) LIFE.interact(); });
-  if($('padOut')) $('padOut').addEventListener('pointerdown', e=>{ e.preventDefault(); if(LIFE && form==='bus') LIFE.leaveBus(); else if(LIFE && form==='car') LIFE.hopOut(); else if(form==='car') becomeCat(); });
+  if($('padOut')) $('padOut').addEventListener('pointerdown', e=>{ e.preventDefault(); if(LIFE) LIFE.hopToggle(1); else if(form==='car') becomeCat(); else hopIn(); });
   $('padHorn').addEventListener('pointerdown', ()=>{ if(me) honk(me.def); });
   if((navigator.maxTouchPoints||0)>0) document.body.classList.add('touch');
 })();
@@ -1800,6 +1821,12 @@ LIFE=installRaceCityLife({
   addOb, pushOut, box, label,
   keys, getTouch:()=>({steer:touchSteer, gas:touchGas}),
   getPadClimb:()=>padClimb, getPadDive:()=>padDive, setPadClimb:(v)=>{ padClimb=!!v; }, setPadDive:(v)=>{ padDive=!!v; },
+  getPadJump:()=>padJump, setPadJump:(v)=>{ padJump=!!v; },
+  getTrain:()=>train,
+  getMap:()=>mapId,
+  getP2:()=>p2, setP2:(e)=>{ p2=e; },
+  getP2Form:()=>p2form, setP2Form:(f)=>{ p2form=f; },
+  getP2Cat:()=>p2cat, setP2Cat:(k)=>{ p2cat=k; },
   LOOK, sun, applyEnvKind:applyEnv,
   wreck, snapCam, setFlight,
   getCoins, setCoins, persistInv,
@@ -1873,7 +1900,9 @@ window.RACE={
     const p=new THREE.Vector3(); cat.getWorldPosition(p);
     return {x:p.x,z:p.z,vis:cat.visible,y:p.y};
   },
-  get train(){ return {s:train.s,v:train.v,kind:train.kind,len:train.len,cars:train.parts.length,derailed:train.derailed,z:train.z,y:train.y}; },
+  get train(){ return {s:train.s,v:train.v,kind:train.kind,len:train.len,cars:train.parts.length,derailed:train.derailed,z:train.z,y:train.y,elevated:!!train.elevated,parts:train.parts.map(p=>({c:p.c,len:p.len}))}; },
+  get stuck(){ return !!(LIFE&&LIFE.stuck); },
+  get parked(){ return LIFE?LIFE.parked:null; },
   get ents(){ return ents.filter(e=>!e.isTrain).map(e=>({n:e.def.name,m:e.mode,crush:e.crush,x:+e.G.position.x.toFixed(1),z:+e.G.position.z.toFixed(1)})); },
   get race(){ return {on:race.on,lap:race.lap,laps:race.laps,wp:race.wp,pos:race.pos,done:race.done,path:race.path.length}; },
   get stats(){ return {wrecks:wreckCount, big:bigHit, coins, fps:Q.fps, q:Q.level, calls:renderer.info.render.calls, tris:renderer.info.render.triangles}; },
@@ -1888,7 +1917,10 @@ window.RACE={
   pickMap(id){ mapId=id; loadMap(id); enterCarPick(); },
   chooseCar(i){ setSel(i); },
   startPlay, startRace, startSplitPlay, beginSplitPick, becomeCat, hopIn, buyItem, openShop,
-  hopOut(){ return LIFE?LIFE.hopOut():becomeCat(); },
+  hopOut(slot){ return LIFE?LIFE.hopOut(slot||1):becomeCat(slot||1); },
+  hopToggle(slot){ return LIFE?LIFE.hopToggle(slot||1):(formOf(slot||1)==='car'?becomeCat(slot||1):hopIn(null,slot||1)); },
+  nudgeOffTracks(){ return LIFE?LIFE.nudgeOffTracks():false; },
+  jump(sec){ padJump=true; this.sim(sec||0.35); padJump=false; return cat?cat.position.y:0; },
   interact(){ return LIFE?LIFE.interact():null; },
   resetSave(){ return LIFE?LIFE.resetSave():null; },
   buyCar(id){ return LIFE?LIFE.buyCar(id):false; },
@@ -1997,8 +2029,8 @@ window.RACE={
   setFlip(x,z){ if(!me) return; me.flipX=+x||0; me.flipZ=+z||0; },
   dropFrom(y, vy){ if(!me) return; me.air=true; me.flying=false; me.G.position.y=y; me.vy=vy!=null?vy:-12; paintFlyPad(); },
   tapPad(id){ const el=$(id); if(!el) return false; el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true})); el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true})); return true; },
-  showPads(){ const el=$('pads'); if(el){ el.classList.add('show'); document.body.classList.add('touch'); } return !!(el && $('padFly') && $('padClimb') && $('padDive') && $('padSteerL') && $('padSteerR') && $('padFlip') && $('padRollL') && $('padRollR')); },
-  get pads(){ return {stick:!!$('stick'), act:!!$('padAct'), out:!!$('padOut'), horn:!!$('padHorn'), brake:!!$('padBrake'), fly:!!$('padFly'), grip:!!$('padGrip'), climb:!!$('padClimb'), dive:!!$('padDive'), steerL:!!$('padSteerL'), steerR:!!$('padSteerR'), flip:!!$('padFlip'), rollL:!!$('padRollL'), rollR:!!$('padRollR'), boost:!!$('padBoost'), flyOn:!!$('padFly')&&$('padFly').classList.contains('on'), gripOn:!!$('padGrip')&&$('padGrip').classList.contains('on')}; },
+  showPads(){ const el=$('pads'); if(el){ el.classList.add('show'); document.body.classList.add('touch'); } return !!(el && $('padFly') && $('padOut') && $('padJump') && $('padClimb') && $('padDive') && $('padSteerL') && $('padSteerR') && $('padFlip') && $('padRollL') && $('padRollR')); },
+  get pads(){ return {stick:!!$('stick'), act:!!$('padAct'), out:!!$('padOut'), outText:$('padOut')&&$('padOut').textContent, jump:!!$('padJump'), horn:!!$('padHorn'), brake:!!$('padBrake'), fly:!!$('padFly'), grip:!!$('padGrip'), climb:!!$('padClimb'), dive:!!$('padDive'), steerL:!!$('padSteerL'), steerR:!!$('padSteerR'), flip:!!$('padFlip'), rollL:!!$('padRollL'), rollR:!!$('padRollR'), boost:!!$('padBoost'), flyOn:!!$('padFly')&&$('padFly').classList.contains('on'), gripOn:!!$('padGrip')&&$('padGrip').classList.contains('on')}; },
   smashWall(){ if(!me) return; smash(me, me.G.position.clone().add(new V3(Math.sin(me.yaw)*me.L*.5,1,Math.cos(me.yaw)*me.L*.5)), new V3(Math.sin(me.yaw),0,Math.cos(me.yaw)), 28, {kind:'wall'}); },
   smashTrain(){ if(!me||!train.parts[0]) return; const p=train.parts[0].c; me.G.position.set(p.x, me.com, p.z); smash(me, p.clone().setY(1), new V3(1,0,0), 30, {kind:'train'}); tumble(me); me.v.set(18,4,0); },
   addCoins(n){ if(LIFE) LIFE.addCoins(n|0); else coins+=n|0; },

@@ -2,7 +2,7 @@
 // Keep racing/map code in race-city-3d.html; this module places houses, shops,
 // buses, Bullseye Mart, emergency crews, coins, and Christmas-at-home.
 
-import { installCatLifeKit } from './cat-life-kit.js?v=race9';
+import { installCatLifeKit } from './cat-life-kit.js?v=race10';
 import { installCatLifeChristmas } from './cat-life-christmas.js?v=xmas2';
 import { makeCat } from '../shared/tabby-cat.js';
 import { resolveArcadeTheme } from '../shared/arcade-theme.js';
@@ -21,6 +21,8 @@ const TIPS = [
   'The Volt Sky Roadster can FLY (Y/F) and GRIP walls (G)!',
   'Walk the stairs inside to reach the second floor.',
   'Every car costs 20 coins. Save save!',
+  'Press E or HOP OUT anytime — your car stays parked. Walk back and HOP IN!',
+  'Stuck on train tracks? Hop out, then hop back in for a friendly tow!',
 ];
 
 const CATALOG = [
@@ -157,7 +159,8 @@ export function installRaceCityLife(ctx){
 
   let mapId='utah';
   let HOUSES=[], POI={}, BUS_STOPS=[], BUS_ROUTE=[], ROAD_AXES=[], TARGET={x:95,z:95,w:38,d:30};
-  let save={coins:0, owned:[], car:null, house:'starter', items:[], jobs:0, outfit:'none', xmas:null, inv:{snack:0,hat:0,stickers:0,keys:0}, importedCatLife:false};
+  let save={coins:0, owned:[], car:null, house:'starter', items:[], jobs:0, outfit:'none', xmas:null, inv:{snack:0,hat:0,stickers:0,keys:0}, importedCatLife:false, parked:null};
+  let stuckT=0, stuck=false;
   let furnRoot=new THREE.Group(); scene.add(furnRoot);
   let coinRoot=new THREE.Group(); scene.add(coinRoot);
   let lifeRoot=new THREE.Group(); worldRoot.add(lifeRoot);
@@ -189,6 +192,13 @@ export function installRaceCityLife(ctx){
         if(raw.xmas && typeof raw.xmas==='object') save.xmas=raw.xmas;
         if(raw.inv && typeof raw.inv==='object') save.inv=Object.assign({snack:0,hat:0,stickers:0,keys:0}, raw.inv);
         save.importedCatLife=!!raw.importedCatLife;
+        if(raw.parked && typeof raw.parked==='object'){
+          save.parked={
+            x:+raw.parked.x||0, z:+raw.parked.z||0, yaw:+raw.parked.yaw||0,
+            map:typeof raw.parked.map==='string'?raw.parked.map:null,
+            lifeId:typeof raw.parked.lifeId==='string'?raw.parked.lifeId:null,
+          };
+        }
       }
       if(!save.importedCatLife){
         try{
@@ -565,7 +575,7 @@ export function installRaceCityLife(ctx){
       ? makeVehicleFromDef(def, x, z, yaw||0, mode||'parked')
       : raceNewCar(def.rosterI, x, z, yaw||0, mode||'parked');
     if(!e) return null;
-    e.lifeId=id; e.id=id;
+    e.lifeId=id; e.id=id; e.hopKeep=true;
     e.def={...e.def, ...def, name:def.name, fly:!!def.fly, wallGrip:!!def.wallGrip, roadster:!!(def.roadster||def.fly)};
     if(def.rusty){ rustify(e.g); dentRusty(e); }
     return e;
@@ -827,37 +837,203 @@ export function installRaceCityLife(ctx){
     if(hop && e) hopInOwned(e);
     return e;
   }
-  function hopInOwned(e){
-    if(!e){
-      const P=pos();
-      e=ents.find(x=>x.mode!=='show' && x.mode!=='ai' && x.mode!=='bus' && x.mode!=='city' && (save.owned.includes(x.lifeId)||x.id==='haul') && Math.hypot(x.G.position.x-P.x,x.G.position.z-P.z)<6);
-      if(!e && save.car) e=spawnOwnedCar(save.car, false);
-    }
-    if(!e) return null;
-    if(e.id!=='haul' && e.lifeId && !save.owned.includes(e.lifeId) && e.mode!=='drive') return null;
-    const cur=me();
-    if(cur && cur!==e && cur.mode==='drive') cur.mode='parked';
-    setMe(e); e.mode='drive'; e.G.visible=true; setForm('car');
-    if(e.id!=='haul' && e.lifeId){ save.car=e.lifeId; persist(); }
-    const kitty=cat(); if(kitty) kitty.visible=false;
-    say(e.id==='haul'?'Haul-It time! Drive to the new house.':(e.def&&(e.def.fly||e.def.wallGrip||e.def.roadster)?'Volt Sky Roadster! Y or FLY to take off. G or GRIP for walls.':'Seatbelt? Cats do not wear those. Drive drive!'));
-    return e;
+  function trainSnap(){
+    return (typeof ctx.getTrain==='function') ? ctx.getTrain() : null;
   }
-  function hopOut(){
-    if(form()!=='car' || !me()) return;
-    const e=me();
-    const P=e.G.position;
-    e.mode='parked'; e.fwd=0; if(e.V) e.V.set(0,0,0);
-    if(e.flying && ctx.setFlight) ctx.setFlight(e,false);
+  function onRails(e){
+    const tr=trainSnap();
+    if(!tr || !e || !e.G) return false;
+    if(tr.elevated && Math.abs((e.G.position.y||0)-(tr.y||0))>4) return false;
+    return Math.abs(e.G.position.z-tr.z)<2.2;
+  }
+  function parkCar(e){
+    if(!e) return;
+    e.mode='parked';
+    e.fwd=0; e.vy=0; e.air=false; e.flying=false;
+    if(e.V) e.V.set(0,0,0);
+    if(e.v) e.v.set(0,0,0);
+    if(e.w) e.w.set(0,0,0);
+    e.flipX=0; e.flipZ=0; e.pitch=0; e.flyPitch=0;
     if(e.wall) detachWall(e);
-    setForm('cat');
+    if(e.G){
+      e.G.visible=true;
+      e.G.rotation.set(0, e.yaw||0, 0);
+      e.G.position.y=e.com||0.4;
+    }
+  }
+  function rememberParked(e){
+    if(!e || !e.G) return;
+    save.parked={
+      x:+e.G.position.x, z:+e.G.position.z, yaw:+(e.yaw||0),
+      map:mapId, lifeId:e.lifeId||null,
+    };
+    persist();
+  }
+  function restoreParkedCars(){
+    const p=save.parked;
+    if(!p || p.map!==mapId) return false;
+    if(p.lifeId){
+      const e=ents.find(x=>x.lifeId===p.lifeId && x.mode!=='show' && x.mode!=='ai');
+      if(e && e.G){
+        e.G.position.set(p.x, e.com, p.z);
+        e.yaw=p.yaw||0; e.G.rotation.set(0,e.yaw,0);
+        parkCar(e);
+        return true;
+      }
+    }
+    return false;
+  }
+  function isRideable(x, slot=1){
+    if(!x || !x.G || x.isTrain) return false;
+    if(x.mode==='show' || x.mode==='ai' || x.mode==='bus' || x.mode==='city' || x.mode==='net') return false;
+    const mine=slot===2 ? (ctx.getP2&&ctx.getP2()) : me();
+    if(x===mine) return true;
+    if(x.id==='haul') return true;
+    if(x.lifeId && save.owned.includes(x.lifeId)) return true;
+    if(slot===2) return !!x.hopKeep2;
+    return !!x.hopKeep;
+  }
+  function nearestRideable(P, slot=1, r=7){
+    let best=null, bd=r;
+    for(const x of ents){
+      if(!isRideable(x, slot)) continue;
+      const d=Math.hypot(x.G.position.x-P.x, x.G.position.z-P.z);
+      if(d<bd){ bd=d; best=x; }
+    }
+    return best;
+  }
+  function ensureKitty(slot=1){
+    if(slot===2){
+      let kitty=ctx.getP2Cat&&ctx.getP2Cat();
+      if(!kitty){
+        kitty=makeCat(THREE); kitty.scale.setScalar(1.7); scene.add(kitty);
+        if(ctx.setP2Cat) ctx.setP2Cat(kitty);
+      }
+      return kitty;
+    }
     let kitty=cat();
     if(!kitty){ kitty=makeCat(THREE); kitty.scale.setScalar(1.7); scene.add(kitty); setCat(kitty); }
-    kitty.visible=true;
-    let nx=P.x+Math.cos(e.yaw)*2.5, nz=P.z-Math.sin(e.yaw)*2.5;
-    const po=pushOut(nx,nz,.5, 0);
-    kitty.position.set(nx+po.dx,0,nz+po.dz); kitty.rotation.y=e.yaw;
+    return kitty;
+  }
+  function nudgeOffTracks(e){
+    e=e||me();
+    const tr=trainSnap();
+    if(!tr || !e || !e.G) return false;
+    if(tr.elevated && Math.abs((e.G.position.y||0)-(tr.y||0))>4) return false;
+    if(Math.abs(e.G.position.z-tr.z)>=3.2) return false;
+    const side=Math.sign(e.G.position.z-tr.z)||1;
+    e.G.position.z=tr.z+side*8;
+    e.yaw=0;
+    e.G.rotation.set(0,0,0);
+    e.G.position.y=e.com||0.4;
+    parkCar(e);
+    stuck=false; stuckT=0;
+    popup('TOW!<small>Off the tracks. Hop in and drive!</small>');
+    say('Tow truck nudge! Off the tracks. Safe safe!');
+    return true;
+  }
+  function hopInOwned(e, slot=1){
+    if(!e){
+      const P=slot===2 && ctx.getP2Cat && ctx.getP2Cat() ? ctx.getP2Cat().position : pos();
+      e=nearestRideable(P, slot, 7);
+    }
+    if(!e || !isRideable(e, slot)) return null;
+    const wasStuck=onRails(e);
+    if(wasStuck) nudgeOffTracks(e);
+    const cur=slot===2 ? (ctx.getP2&&ctx.getP2()) : me();
+    if(cur && cur!==e) parkCar(cur);
+    e.mode='drive'; e.G.visible=true;
+    if(slot===2){
+      if(ctx.setP2) ctx.setP2(e);
+      if(ctx.setP2Form) ctx.setP2Form('car');
+    } else {
+      setMe(e); setForm('car');
+      if(e.id!=='haul' && e.lifeId){ save.car=e.lifeId; persist(); }
+    }
+    const kitty=slot===2 ? (ctx.getP2Cat&&ctx.getP2Cat()) : cat();
+    if(kitty) kitty.visible=false;
+    stuck=false; stuckT=0;
     if($('prompt')) $('prompt').classList.add('hidden');
+    if(slot===1){
+      say(e.id==='haul'?'Haul-It time! Drive to the new house.':(e.def&&(e.def.fly||e.def.wallGrip||e.def.roadster)?'Volt Sky Roadster! Y or FLY to take off. G or GRIP for walls.':'Seatbelt? Cats do not wear those. Drive drive!'));
+    }
+    paintHopPad();
+    return e;
+  }
+  function hopOut(slot=1){
+    const frm=slot===2 ? (ctx.getP2Form&&ctx.getP2Form()) : form();
+    const e=slot===2 ? (ctx.getP2&&ctx.getP2()) : me();
+    if(frm==='bus' && slot===1){ leaveBus(); paintHopPad(); return {ok:true, via:'bus'}; }
+    if(frm!=='car' || !e) return null;
+    const P=e.G.position;
+    const px=P.x, pz=P.z, py=P.y;
+    parkCar(e);
+    if(slot===2) e.hopKeep2=true; else e.hopKeep=true;
+    rememberParked(e);
+    if(slot===2){ if(ctx.setP2Form) ctx.setP2Form('cat'); }
+    else setForm('cat');
+    const kitty=ensureKitty(slot);
+    kitty.visible=true;
+    let nx=px+Math.cos(e.yaw||0)*2.5, nz=pz-Math.sin(e.yaw||0)*2.5;
+    const po=pushOut(nx,nz,.5, 0);
+    kitty.position.set(nx+po.dx, 0, nz+po.dz); kitty.rotation.y=e.yaw||0;
+    kitty.userData.vy=0;
+    if($('prompt')) $('prompt').classList.add('hidden');
+    if($('prompt1') && slot===1) $('prompt1').classList.add('hidden');
+    if($('prompt2') && slot===2) $('prompt2').classList.add('hidden');
+    const label='🐱 ORANGE TABBY';
+    if(slot===2 && $('vname2')) $('vname2').textContent=label;
+    else if($('vname')) $('vname').textContent=label;
+    if($('vname1') && slot===1) $('vname1').textContent=label;
+    popup(slot===2?'P2 HOP OUT!<small>arrows walk · U hop back in</small>':'HOP OUT!<small>WASD walk · SHIFT run · SPACE jump · E hop back in</small>');
+    say(slot===2?'Player 2 is the cat!':'You are the orange tabby! Walk walk. Your car stays parked.');
+    paintHopPad();
+    return {ok:true, form:'cat', car:{x:px, z:pz, y:py, vis:e.G.visible!==false, mode:e.mode}, cat:{x:kitty.position.x, z:kitty.position.z, vis:kitty.visible!==false}};
+  }
+  function hopToggle(slot=1){
+    const frm=slot===2 ? (ctx.getP2Form&&ctx.getP2Form()) : form();
+    if(frm==='bus' && slot===1) return hopOut(1);
+    if(frm==='car') return hopOut(slot);
+    return hopInOwned(null, slot);
+  }
+  function tickStuck(dt){
+    const e=me();
+    if(form()!=='car' || !e){ stuckT=0; if(form()!=='cat') stuck=false; return; }
+    const slow=Math.abs(e.fwd||0)<2.2 && (!e.V || e.V.length()<2.8);
+    if(onRails(e) && slow && e.mode!=='tumble') stuckT+=dt;
+    else stuckT=0;
+    stuck=stuckT>=2;
+  }
+  function catTrainSafety(kitty){
+    const tr=trainSnap();
+    if(!tr || !kitty || tr.elevated || tr.derailed) return;
+    if(Math.abs(kitty.position.z-tr.z)<1.7){
+      const side=Math.sign(kitty.position.z-tr.z)||1;
+      kitty.position.z=tr.z+side*2.4;
+    }
+    const parts=tr.parts||[];
+    for(const p of parts){
+      const c=p.c||p;
+      if(!c) continue;
+      const d=Math.hypot(kitty.position.x-(c.x||0), kitty.position.z-(c.z||0));
+      if(d<5){
+        const side=Math.sign(kitty.position.z-tr.z)||1;
+        kitty.position.z=tr.z+side*6;
+        popup('WHOOSH!<small>Train zoomed by — you are safe!</small>');
+        say('Whoosh! The train missed you. Cats are quick!');
+        break;
+      }
+    }
+  }
+  function paintHopPad(){
+    const out=$('padOut'); if(!out) return;
+    if(form()==='bus'){ out.textContent='GET OFF'; return; }
+    if(form()==='cat'){
+      const ride=nearestRideable(pos(), 1, 7);
+      out.textContent=ride?'HOP IN':'HOP OUT';
+      return;
+    }
+    out.textContent=stuck?'STUCK! HOP OUT':'HOP OUT';
   }
 
   function enterHouse(hid){
@@ -1348,7 +1524,7 @@ export function installRaceCityLife(ctx){
     const shop=currentShop();
     if(form()==='cat'){
       if(moving && haulCabNear(P)){ boardHaul(); return 'haul'; }
-      const own=ents.find(x=>x.mode!=='show' && x.mode!=='ai' && x.mode!=='bus' && x.mode!=='city' && (save.owned.includes(x.lifeId)||x.id==='haul') && Math.hypot(x.G.position.x-P.x,x.G.position.z-P.z)<6);
+      const own=nearestRideable(P, 1, 7);
       if(own && shop!=='lot' && shop!=='bull' && shop!=='volt' && shop!=='horse' && shop!=='rig'){ hopInOwned(own); return 'hop'; }
       if(shop){ openShop(shop); return shop; }
       if(own){ hopInOwned(own); return 'hop'; }
@@ -1364,12 +1540,13 @@ export function installRaceCityLife(ctx){
     if(getScreen()!=='play') return;
     const el=$('prompt'); if(!el) return;
     if($('promptNewCar') || $('promptCat') || $('promptNewCar1') || $('promptCat1')){
-      if(form()==='car') return;
+      if(form()==='car' && !stuck) return;
       el.classList.add('hidden');
     }
     if($('shop') && !$('shop').classList.contains('hidden')){ el.classList.add('hidden'); return; }
     const P=pos();
     const act=$('padAct');
+    const out=$('padOut');
     if(form()==='bus'){
       const s=nearestStop(rideBus?rideBus.G.position:P, 12);
       el.innerHTML='ON THE BUS<small>ENTER to hop off'+(s?' at '+s.name:'')+'</small>'; el.classList.remove('hidden');
@@ -1414,7 +1591,26 @@ export function installRaceCityLife(ctx){
       el.innerHTML='BULLSEYE MART<small>walk in the sliding doors</small>'; el.classList.remove('hidden'); if(act) act.textContent='GO IN'; return;
     }
     if(swimming){ el.innerHTML='SWIMMING<small>paddle with WASD · walk out to dry off</small>'; el.classList.remove('hidden'); if(act) act.textContent='SWIM'; return; }
+    if(form()==='car' && stuck){
+      el.innerHTML='STUCK! HOP OUT!<small>Press E or tap HOP OUT · hop back in for a friendly tow</small>';
+      el.classList.remove('hidden');
+      if(act) act.textContent='HOP OUT';
+      if(out) out.textContent='HOP OUT';
+      return;
+    }
+    if(form()==='cat'){
+      const ride=nearestRideable(P, 1, 7);
+      if(ride){
+        const tow=onRails(ride);
+        el.innerHTML=(tow?'TOW & HOP IN':'HOP IN')+'<small>Press E or tap HOP IN · your car stays parked</small>';
+        el.classList.remove('hidden');
+        if(act) act.textContent='HOP IN';
+        if(out) out.textContent='HOP IN';
+        return;
+      }
+    }
     if(act) act.textContent='ENTER';
+    paintHopPad();
     const stop=nearestStop(P, 5.5);
     if(form()==='cat' && stop){ el.innerHTML='BUS STOP · '+stop.name+'<small>ENTER to wait for the city bus</small>'; el.classList.remove('hidden'); if(act) act.textContent='WAIT'; return; }
     const shop=currentShop();
@@ -1433,7 +1629,9 @@ export function installRaceCityLife(ctx){
     const touch=getTouch?getTouch():{steer:0,gas:0};
     const yaw=kitty.rotation.y + ((ctl.left?1:0)-(ctl.right?1:0))*dt*2.8 + (-touch.steer)*dt*2.6;
     kitty.rotation.y=yaw;
-    let want=0; if(ctl.up || touch.gas>.2) want=7.2; else if(ctl.down || touch.gas<-.2) want=-4.2;
+    const run=!!(ctl.boost || keys.ShiftLeft || keys.ShiftRight);
+    const jumpOn=!!(keys.Space || (ctx.getPadJump && ctx.getPadJump()));
+    let want=0; if(ctl.up || touch.gas>.2) want=run?11.2:7.2; else if(ctl.down || touch.gas<-.2) want=run?-6.2:-4.2;
     const pool=inPoolAt(kitty.position);
     if(pool) want*=0.62;
     kitty.userData.walkSp=(kitty.userData.walkSp||0)+(want-(kitty.userData.walkSp||0))*Math.min(1,dt*9);
@@ -1451,13 +1649,23 @@ export function installRaceCityLife(ctx){
       const H=insideHouse ? (insideH||houseSpec()) : houseAtPos(kitty.position);
       const wantY=(insideHouse && H) ? houseFloorY(kitty.position.x, kitty.position.z, H) : 0;
       const y=kitty.position.y||0;
-      if(y>wantY+0.35){
-        kitty.userData.vy=(kitty.userData.vy||0)-22*dt;
+      const grounded=y<=wantY+0.22 && (kitty.userData.vy||0)<=0.4;
+      if(jumpOn && grounded && !kitty.userData.jumpHeld){
+        kitty.userData.vy=8.4;
+        kitty.userData.jumpHeld=true;
+      }
+      if(!jumpOn) kitty.userData.jumpHeld=false;
+      if(!grounded || (kitty.userData.vy||0)>0.05){
+        kitty.userData.vy=(kitty.userData.vy||0)-26*dt;
         kitty.position.y=y+kitty.userData.vy*dt;
         if(kitty.position.y<=wantY){ kitty.position.y=wantY; kitty.userData.vy=0; }
       } else {
         kitty.userData.vy=0;
         kitty.position.y+=(wantY-y)*Math.min(1,dt*14);
+      }
+      if(insideHouse && H){
+        const cap=(H.h||3.2)-0.55;
+        if(kitty.position.y>cap){ kitty.position.y=cap; if(kitty.userData.vy>0) kitty.userData.vy=0; }
       }
       if(kitty.position.y<0) kitty.position.y=0;
     }
@@ -1715,6 +1923,8 @@ export function installRaceCityLife(ctx){
       refillCoins(dt);
       for(const c of coins3d){ if(c.got || !c.m) continue; c.t+=dt; c.m.position.y=1.15+Math.sin(c.t*3)*.18; c.m.rotation.z+=dt*2; }
       if(form()==='car' && me() && me().G) collectCoins(me().G.position.x, me().G.position.z, 2.2);
+      tickStuck(dt);
+      if(form()==='cat' && cat()) catTrainSafety(cat());
       if(xmasHome && xmasHome.on) xmasHome.tick(dt);
       if(tipT>0){ tipT-=dt; if(tipT<=0 && $('tip')) $('tip').classList.add('hidden'); }
       promptTick();
@@ -1853,6 +2063,7 @@ export function installRaceCityLife(ctx){
         }
       });
     }
+    restoreParkedCars();
     if(xmasHome && xmasHome.on){ xmasHome.applyOutfit(); xmasHome.refreshHud(); }
     paintHud();
     return TARGET;
@@ -1902,6 +2113,8 @@ export function installRaceCityLife(ctx){
     get upstairs(){ const fl=floorsFor(insideH||houseSpec()); return !!(insideHouse && fl && cat() && cat().position.y>(fl.floorY||3)-0.55); },
     get tip(){ return ($('tip')&&$('tip').classList.contains('hidden')?'':($('tip')&&$('tip').textContent))||''; },
     get liveCoins(){ return liveCoinCount(); },
+    get stuck(){ return !!stuck; },
+    get parked(){ return save.parked; },
     get houseItems(){ return furnRoot.children.map(o=>({id:o.userData.item, vis:o.visible!==false, x:o.position.x, z:o.position.z})); },
     get goal(){ return goalHint(); },
     get outfit(){ return save.outfit||'none'; },
@@ -1919,7 +2132,7 @@ export function installRaceCityLife(ctx){
       });
     },
     bootMap, disposeLife, tick, walkLife, interact, promptTick, adjustCam, onSmash,
-    persist, loadSave, buyCar, buyHouse, buyItem, hopInOwned, hopOut, goHome, enterHouse, leaveHouse,
+    persist, loadSave, buyCar, buyHouse, buyItem, hopInOwned, hopOut, hopToggle, nudgeOffTracks, goHome, enterHouse, leaveHouse,
     playToy, openShop, spawnOwnedCar, enterMart, leaveMart, grabCart, putInCart, startCheckout, payCheckout,
     waitBus, boardBus, leaveBus, startMoving, packNearest, loadCarOnTrailer, boardHaul, finishMoving, grantHouseCars,
     collectCoins, collectNearest(){ const P=pos(); return collectCoins(P.x,P.z, 80); },
@@ -1935,7 +2148,8 @@ export function installRaceCityLife(ctx){
       if(starRing){ if(starRing.parent) starRing.parent.remove(starRing); scene.add(starRing); starRing.visible=false; }
       if(hospRoom) hospRoom.visible=false;
       if(doctorCat) doctorCat.visible=false;
-      save={coins:0, owned:[], car:null, house:'starter', items:[], jobs:0, outfit:'none', xmas:null, inv:{snack:0,hat:0,stickers:0,keys:0}, importedCatLife:true};
+      save={coins:0, owned:[], car:null, house:'starter', items:[], jobs:0, outfit:'none', xmas:null, inv:{snack:0,hat:0,stickers:0,keys:0}, importedCatLife:true, parked:null};
+      stuck=false; stuckT=0;
       persist(); rebuildHouse(); stockMartShelves();
       if(xmasHome&&xmasHome.on){ xmasHome.applyOutfit(); xmasHome.refreshHud(); }
     },

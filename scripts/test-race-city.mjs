@@ -80,7 +80,7 @@ await page.evaluateOnNewDocument(() => {
   try { localStorage.setItem('arcadeAge6plus', 'yes'); } catch {}
 });
 
-const url = `http://127.0.0.1:${PORT}/games/race-city-3d.html?theme=none&v=race9`;
+const url = `http://127.0.0.1:${PORT}/games/race-city-3d.html?theme=none&v=race10`;
 await page.goto(url, { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => window.RACE_READY === true, { timeout: 90000 });
 
@@ -415,7 +415,11 @@ check(st.form === 'cat', `cat mode form=${st.form}`);
 check(st.inv && st.inv.snack >= 1, `target purchase snack=${st.inv && st.inv.snack} coins=${st.coins}`);
 await shot('race-city-cat-target.jpg');
 
-await page.evaluate(() => window.RACE.hopIn());
+await page.evaluate(() => {
+  const R = window.RACE;
+  if (R.me) R.pose(R.me.x + 2, R.me.z + 1, 0);
+  R.hopIn();
+});
 st = await R();
 check(st.form === 'car', `hop back in car form=${st.form}`);
 

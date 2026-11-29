@@ -73,7 +73,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?theme=none&v=race9', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?theme=none&v=race10', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: viewport.deviceScaleFactor || 1 });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -118,6 +118,7 @@ const G = page => page.evaluate(() => {
     moving: R.moving, cart: R.cart, checkout: R.checkout, doorOpen: R.doorOpen,
     doors: R.doors, pool: R.pool, peds: R.peds, buses: R.buses,
     fire: R.fire, hospital: R.hospital, floors: R.floors, upstairs: R.upstairs,
+    stuck: R.stuck, parked: R.parked,
     tip: R.tip, howText: R.howText, playMode: R.playMode, map: R.map,
     split: R.split, inv: R.inv, race: R.race,
   };
@@ -188,6 +189,37 @@ function collectPageErrs(pageErrs, prefix) {
   check(st.form === 'car', `hopped into car form=${st.form}`);
   notBlack(await canvas(page), 'after buy car');
   await shot(page, 'race-life-buy-car.jpg');
+
+  const hopStay = await page.evaluate(() => {
+    const R = window.RACE;
+    const before = { x: R.me.x, z: R.me.z, vis: R.me.vis, mode: R.me.m };
+    R.hopOut();
+    R.sim(0.25);
+    const parked = { form: R.form, x: R.me.x, z: R.me.z, vis: R.me.vis, mode: R.me.m, cat: R.cat };
+    R.pose(R.me.x + 2, R.me.z + 1, 0);
+    const back = R.hopIn();
+    R.sim(0.15);
+    return { before, parked, back: !!back, form: R.form, mode: R.me && R.me.m };
+  });
+  check(hopStay.parked.form === 'cat' && hopStay.parked.vis && hopStay.parked.mode === 'parked',
+    `hop out parks car form=${hopStay.parked.form} vis=${hopStay.parked.vis} mode=${hopStay.parked.mode}`);
+  check(Math.abs(hopStay.parked.x - hopStay.before.x) < 0.25 && Math.abs(hopStay.parked.z - hopStay.before.z) < 0.25,
+    'hop out leaves the car where it was');
+  check(hopStay.back && hopStay.form === 'car', `hop back in form=${hopStay.form}`);
+
+  const stuckPrompt = await page.evaluate(() => {
+    const R = window.RACE;
+    const shop = document.getElementById('shop');
+    if (shop) shop.classList.add('hidden');
+    if (R.form !== 'car') R.hopIn();
+    R.pose(190, R.train.z, 0);
+    R.setVel(0);
+    R.sim(2.4);
+    const text = (R.prompt && R.prompt.text) || '';
+    return { stuck: !!R.stuck, text, open: !!(R.prompt && R.prompt.open) };
+  });
+  check(stuckPrompt.stuck || /STUCK/i.test(stuckPrompt.text),
+    `stuck-on-tracks prompt stuck=${stuckPrompt.stuck} text=${JSON.stringify(stuckPrompt.text)}`);
 
   await page.evaluate(() => window.RACE.addCoins(40));
   const skyBought = await page.evaluate(() => window.RACE.buyCar('volt-roadster'));
@@ -475,7 +507,7 @@ function collectPageErrs(pageErrs, prefix) {
 
 // --- Tablet viewport ---
 {
-  const { page, pageErrs } = await openGame('?theme=none&v=race9', { width: 1024, height: 768, deviceScaleFactor: 2 });
+  const { page, pageErrs } = await openGame('?theme=none&v=race10', { width: 1024, height: 768, deviceScaleFactor: 2 });
   await page.evaluate(() => {
     window.RACE.showPads();
     window.RACE.pickMap('utah');
@@ -486,7 +518,7 @@ function collectPageErrs(pageErrs, prefix) {
     window.RACE.sim(0.3);
   });
   const padBox = await page.evaluate(() => {
-    const ids = ['stick', 'padAct', 'padOut', 'padHorn', 'padBrake', 'padFly', 'padGrip', 'padClimb', 'padDive'];
+    const ids = ['stick', 'padAct', 'padOut', 'padJump', 'padHorn', 'padBrake', 'padFly', 'padGrip', 'padClimb', 'padDive'];
     const vis = {};
     for (const id of ids) {
       const el = document.getElementById(id);
@@ -519,7 +551,7 @@ function collectPageErrs(pageErrs, prefix) {
 
 // --- Christmas ---
 {
-  const { page, pageErrs } = await openGame('?theme=christmas&v=race9');
+  const { page, pageErrs } = await openGame('?theme=christmas&v=race10');
   await page.evaluate(() => {
     window.RACE.pickMap('utah');
     window.RACE.chooseCar(window.RACE.ROADSTER);
