@@ -1,17 +1,17 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play10';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play11';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
 export const EF_LABELS = [
-  {ef:0, name:'EF0', hint:'A little spin. Pushes trash and cars a bit.'},
-  {ef:1, name:'EF1', hint:'Windy funnel. Cars wobble and scoot.'},
-  {ef:2, name:'EF2', hint:'Stronger. Throws traffic farther.'},
-  {ef:3, name:'EF3', hint:'Big and fast. Watch your car!'},
-  {ef:4, name:'EF4', hint:'Huge funnel. Lots of flying junk.'},
-  {ef:5, name:'EF5', hint:'Super strong. Hold on, kitty!'},
-  {ef:6, name:'EF6 MEGA', hint:'Made-up mega tornado — just for fun!'},
+  {ef:0, name:'EF0', hint:'Pushes and wobbles your car. Small damage.'},
+  {ef:1, name:'EF1', hint:'Lifts the car a little and spins it.'},
+  {ef:2, name:'EF2', hint:'Throws the car up and farther.'},
+  {ef:3, name:'EF3', hint:'Big lift and spin. Watch your car!'},
+  {ef:4, name:'EF4', hint:'High throw. Hold on!'},
+  {ef:5, name:'EF5', hint:'Super throw. The car flies!'},
+  {ef:6, name:'EF6 MEGA', hint:'WAY up in the air — totaled when it lands!'},
 ];
 
 function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
@@ -26,6 +26,7 @@ export function installRailCityControl(ctx){
     isHost, netOn, sendEvent, sendWorldSoon,
     startRescue, getFormDrive, setFormDrive,
     getKitty, setKitty, simHost,
+    groundY, nudgeShake,
   } = ctx;
   const V3 = THREE.Vector3;
 
@@ -160,6 +161,7 @@ export function installRailCityControl(ctx){
       tornado: tornado ? {
         on:true, ef:tornado.ef, x:+tornado.x.toFixed(1), z:+tornado.z.toFixed(1),
         vx:+tornado.vx.toFixed(2), vz:+tornado.vz.toFixed(2),
+        chaseT:+(tornado.chaseT||0).toFixed(2),
       } : {on:false},
       incidents: incidents.map(inc=>({
         id:inc.id, x:+inc.x.toFixed(1), z:+inc.z.toFixed(1), t:+inc.t.toFixed(1),
@@ -184,6 +186,7 @@ export function installRailCityControl(ctx){
       tornado.ef = snap.tornado.ef|0;
       tornado.x = snap.tornado.x; tornado.z = snap.tornado.z;
       tornado.vx = snap.tornado.vx; tornado.vz = snap.tornado.vz;
+      if(snap.tornado.chaseT!=null) tornado.chaseT = snap.tornado.chaseT;
       placeTornado();
     } else if(tornado){
       stopTornado(true);
@@ -352,14 +355,21 @@ export function installRailCityControl(ctx){
   }
 
   // ---------- tornado ----------
+  // Generous catch radius + inward pull. Live spawn used to sit ~25m away with
+  // EF0–EF2 radii too small to reach the car, then drivePlayer slammed Y to ground.
+  const LIFT_BY_EF = [1.1, 5.2, 14, 26, 42, 64, 118];
   function efStats(ef){
     const e=clamp(ef|0,0,6);
+    const t=e/6;
     return {
-      r: lerp(8, 42, e/6),
-      speed: lerp(10, 38, e/6),
-      throw: lerp(8, 52, e/6),
-      dmg: lerp(1.6, 22, e/6),
-      height: lerp(18, 55, e/6),
+      r: lerp(48, 132, t),
+      speed: lerp(14, 46, t),
+      throw: lerp(22, 96, t),
+      pull: lerp(18, 62, t),
+      lift: LIFT_BY_EF[e],
+      spin: lerp(1.6, 16, t),
+      dmg: lerp(2.2, 14, t),
+      height: lerp(22, 72, t),
     };
   }
   function makeFunnel(ef){
@@ -369,13 +379,13 @@ export function installRailCityControl(ctx){
     const layers=7;
     for(let i=0;i<layers;i++){
       const t=i/(layers-1);
-      const r=lerp(.5, st.r, t);
+      const r=lerp(.5, st.r*.55, t);
       const y=st.height*(1-t);
       const m=new THREE.Mesh(new THREE.CylinderGeometry(r*.35, r, st.height/layers, 10, 1, true), mat);
       m.position.y=y;
       g.add(m);
     }
-    const cloud=new THREE.Mesh(new THREE.SphereGeometry(st.r*.7, 10, 8), new THREE.MeshStandardMaterial({color:0x4a4e54, roughness:1, transparent:true, opacity:.55}));
+    const cloud=new THREE.Mesh(new THREE.SphereGeometry(st.r*.38, 10, 8), new THREE.MeshStandardMaterial({color:0x4a4e54, roughness:1, transparent:true, opacity:.55}));
     cloud.position.y=st.height+2; cloud.scale.set(1.6,.45,1.6); g.add(cloud);
     g.userData.spin=0;
     return g;
@@ -389,41 +399,119 @@ export function installRailCityControl(ctx){
     const e=clamp(ef==null?city.tornadoEf:ef,0,6);
     city.tornadoEf=e;
     const me=getMe && getMe();
-    const px=x!=null?x:(me?me.G.position.x+18:40);
-    const pz=z!=null?z:(me?me.G.position.z+18:20);
-    tornado={ef:e, x:px, z:pz, vx:rand(-8,8), vz:rand(-8,8), mesh:makeFunnel(e), t:0};
+    const px=x!=null?x:(me?me.G.position.x+6:0);
+    const pz=z!=null?z:(me?me.G.position.z+4:0);
+    tornado={ef:e, x:px, z:pz, vx:rand(-4,4), vz:rand(-4,4), mesh:makeFunnel(e), t:0, chaseT:2.8};
     scene.add(tornado.mesh);
     placeTornado();
     const lab=EF_LABELS[e];
     popup('TORNADO!<small>'+lab.name+(e===6?' · made-up mega level':'')+'</small>');
-    say(e===6 ? 'MEGA tornado! Made-up for fun! Hold on kitty!' : 'Tornado in the city! Whoosh whoosh!');
+    say(e===6 ? 'MEGA tornado! Hold on kitty — way up in the air!' : 'Tornado in the city! Whoosh whoosh!');
     if(!fromNet) broadcast(true);
     paintPanel();
     return tornado;
+  }
+  function releaseCaughtCars(){
+    for(const e of ents){
+      if(e && e.tornadoCaught) e.tornadoIn=false;
+    }
   }
   function stopTornado(fromNet){
     if(!tornado) return false;
     if(tornado.mesh && tornado.mesh.parent) tornado.mesh.parent.remove(tornado.mesh);
     tornado=null;
+    releaseCaughtCars();
     if(!fromNet){ popup('Tornado gone<small>sky is calm</small>'); broadcast(true); }
     return true;
   }
 
-  function throwLoose(obj, dx, dz, power){
-    if(!obj) return;
-    obj.vx=(obj.vx||0)+dx; obj.vz=(obj.vz||0)+dz; obj.vy=(obj.vy||0)+power*.12;
+  function gyAt(x,z, e){
+    const base = typeof groundY==='function' ? groundY(x,z) : 0;
+    return base + (e && e.com!=null ? e.com : 1);
+  }
+
+  function affectCar(e, dt, st){
+    if(!e || !e.G || e.isTrain || e.responder || e.net) return;
+    const me=getMe && getMe();
+    const P=e.G.position;
+    const dx=P.x-tornado.x, dz=P.z-tornado.z, d=Math.hypot(dx,dz);
+    const catchR=st.r+22;
+    if(d>catchR && !e.tornadoCaught) return;
+    const nx=d<0.15?0:dx/d, nz=d<0.15?0:dz/d;
+    const fall=clamp(1-d/(st.r+8), 0, 1);
+    if(d<=catchR){
+      e.tornadoCaught=true;
+      e.tornadoIn=true;
+      e.tornadoEf=tornado.ef;
+      e.air=true;
+      if(!e.V) e.V=new V3();
+      const pull=st.pull*(0.45+0.55*clamp(d/(st.r+8),0,1));
+      const swirl=st.throw*(0.35+0.65*fall);
+      e.V.x = -nx*pull + (-nz)*swirl;
+      e.V.z = -nz*pull + (nx)*swirl;
+      e.tornadoSpin = st.spin*(0.4+0.6*fall);
+      const targetY = gyAt(P.x,P.z,e) + st.lift*(0.28+0.72*Math.max(fall, 0.35));
+      e.vy = (targetY - P.y)*4.2;
+      if(e===me && getForm()==='car'){
+        applyDamage(e, st.dmg*dt*(0.2+0.8*fall), 'tornado');
+        if(typeof nudgeShake==='function') nudgeShake(0.06+tornado.ef*0.035);
+      }
+    } else if(e.tornadoCaught){
+      e.tornadoIn=false;
+    }
+    integrateCaught(e, dt);
+  }
+
+  function integrateCaught(e, dt){
+    if(!e || !e.tornadoCaught || e.net) return;
+    const me=getMe && getMe();
+    if(!(hostOk() || e===me)) return;
+    const P=e.G.position;
+    if(!e.V) e.V=new V3();
+    P.x += (e.V.x||0)*dt;
+    P.z += (e.V.z||0)*dt;
+    P.y += (e.vy||0)*dt;
+    e.vy = (e.vy||0)-22*dt;
+    if(!e.tornadoIn){
+      e.V.x *= Math.pow(0.55, dt);
+      e.V.z *= Math.pow(0.55, dt);
+    }
+    e.yaw += (e.tornadoSpin||0)*dt;
+    e.tornadoPitch=(e.tornadoPitch||0)+(e.tornadoSpin||0)*dt*.3;
+    e.tornadoRoll=(e.tornadoRoll||0)+(e.tornadoSpin||0)*dt*.2;
+    e.G.rotation.set(e.tornadoPitch, e.yaw, e.tornadoRoll);
+    e.fwd=e.V.length();
+    const gy=gyAt(P.x,P.z,e);
+    if(!e.tornadoIn && P.y<=gy+.25){
+      const ef=e.tornadoEf|0;
+      P.y=gy; e.air=false; e.vy=0; e.tornadoCaught=false; e.tornadoIn=false; e.tornadoPitch=0; e.tornadoRoll=0;
+      e.G.rotation.set(0,e.yaw,0);
+      if(e===me && ef>=6) applyDamage(e, 200, 'tornado-land');
+    }
   }
 
   function tickTornado(dt){
-    if(!tornado) return;
+    if(!tornado){
+      for(const e of ents) if(e && e.tornadoCaught){ e.tornadoIn=false; integrateCaught(e, dt); }
+      return;
+    }
     tornado.t+=dt;
     const st=efStats(tornado.ef);
     if(hostOk()){
-      tornado.vx += rand(-6,6)*dt;
-      tornado.vz += rand(-6,6)*dt;
-      const sp=Math.hypot(tornado.vx, tornado.vz)||1;
-      const cap=st.speed;
-      if(sp>cap){ tornado.vx*=cap/sp; tornado.vz*=cap/sp; }
+      const me=getMe && getMe();
+      if(tornado.chaseT>0 && me && me.G){
+        tornado.chaseT-=dt;
+        const cdx=me.G.position.x-tornado.x, cdz=me.G.position.z-tornado.z, cd=Math.hypot(cdx,cdz)||1;
+        const sp=st.speed*1.35;
+        tornado.vx=cdx/cd*sp;
+        tornado.vz=cdz/cd*sp;
+      } else {
+        tornado.vx += rand(-8,8)*dt;
+        tornado.vz += rand(-8,8)*dt;
+        const sp=Math.hypot(tornado.vx, tornado.vz)||1;
+        const cap=st.speed;
+        if(sp>cap){ tornado.vx*=cap/sp; tornado.vz*=cap/sp; }
+      }
       tornado.x += tornado.vx*dt;
       tornado.z += tornado.vz*dt;
       const lim=CITY-30;
@@ -435,53 +523,36 @@ export function installRailCityControl(ctx){
       tornado.mesh.userData.spin=(tornado.mesh.userData.spin||0)+dt*(1.6+tornado.ef*.35);
       tornado.mesh.rotation.y=tornado.mesh.userData.spin;
     }
-    const r=st.r;
-    for(const e of ents){
-      if(!e || e.isTrain || e.responder) continue;
-      const dx=e.G.position.x-tornado.x, dz=e.G.position.z-tornado.z, d=Math.hypot(dx,dz);
-      if(d>r+6) continue;
-      const fall=clamp(1-d/r,0,1);
-      const ang=Math.atan2(dx,dz)+1.2;
-      const force=st.throw*fall;
-      if(e.mode==='drive' || e.mode==='ai' || e.mode==='parked' || e.mode==='wreck'){
-        e.G.position.x += Math.sin(ang)*force*dt*.08;
-        e.G.position.z += Math.cos(ang)*force*dt*.08;
-        if(e.mode==='ai') e.fwd = Math.min((e.fwd||0)+force*dt*.2, 28);
-        const me=getMe && getMe();
-        if(e===me && getForm()==='car'){
-          applyDamage(e, st.dmg*fall*dt*0.55, 'tornado');
-        }
-      }
-    }
+    for(const e of ents) affectCar(e, dt, st);
     const kitty=getKitty && getKitty();
     if(kitty && kitty.visible && getForm()==='cat'){
       const dx=kitty.position.x-tornado.x, dz=kitty.position.z-tornado.z, d=Math.hypot(dx,dz);
-      if(d<r+4){
-        const side=d<0.2?1:1;
+      if(d<st.r+18){
         const nx=dx/(d||1), nz=dz/(d||1);
-        kitty.position.x += nx*st.throw*dt*.25*side;
-        kitty.position.z += nz*st.throw*dt*.25*side;
-        kitty.position.y = Math.min(2.4, (kitty.position.y||0)+st.throw*dt*.04);
-        if(Math.random()<0.04) popup('WHOOSH!<small>the wind scoots the kitty — no ouch</small>');
+        kitty.position.x += (-nz)*st.throw*dt*.18 + nx*st.pull*dt*.04;
+        kitty.position.z += (nx)*st.throw*dt*.18 + nz*st.pull*dt*.04;
+        kitty.position.y = Math.min(2.6, (kitty.position.y||0)+8*dt);
+        if(Math.random()<0.05) popup('WHOOSH!<small>the wind scoots the kitty — no ouch</small>');
       } else {
         kitty.position.y = Math.max(0, (kitty.position.y||0)-8*dt);
       }
     }
     for(const d of debris){
       const dx=d.g.position.x-tornado.x, dz=d.g.position.z-tornado.z, dist=Math.hypot(dx,dz);
-      if(dist<r+3){
-        const fall=clamp(1-dist/r,0,1);
-        d.vx=(d.vx||0)+(-dz)*st.throw*dt*.04*fall;
-        d.vz=(d.vz||0)+(dx)*st.throw*dt*.04*fall;
-        d.vy=(d.vy||0)+st.throw*dt*.08*fall;
+      if(dist<st.r+18){
+        const fall=clamp(1-dist/st.r,0,1);
+        d.vx=(d.vx||0)+(-dz)*st.throw*dt*.12*fall;
+        d.vz=(d.vz||0)+(dx)*st.throw*dt*.12*fall;
+        d.vy=(d.vy||0)+st.lift*dt*.35*fall;
       }
       d.vy=(d.vy||0)-18*dt;
       d.g.position.x+=(d.vx||0)*dt;
       d.g.position.y=Math.max(0.3, d.g.position.y+(d.vy||0)*dt);
       d.g.position.z+=(d.vz||0)*dt;
-      d.vx=(d.vx||0)*Math.pow(.4,dt);
-      d.vz=(d.vz||0)*Math.pow(.4,dt);
+      d.vx=(d.vx||0)*Math.pow(.45,dt);
+      d.vz=(d.vz||0)*Math.pow(.45,dt);
       if(d.g.position.y<=0.32 && (d.vy||0)<0){ d.vy*=-.25; if(Math.abs(d.vy)<1) d.vy=0; }
+      d.g.rotation.x+=(d.vy||0)*dt*.15;
       d.g.rotation.y+=(d.vx||0)*dt*.2;
     }
   }
@@ -786,15 +857,15 @@ export function installRailCityControl(ctx){
     rainPts.geometry.attributes.position.needsUpdate=true;
   }
 
+  function preTick(dt){
+    tickTornado(dt);
+  }
   function tick(dt){
     if(getMode && getMode()!=='play') return;
     walkCat(dt);
     if(hostOk()){
       crashT+=dt;
-      tickTornado(dt);
       tickIncidents(dt);
-    } else if(tornado){
-      tickTornado(dt);
     }
     if(xmas && xmas.on && xmas.tick){
       const me=getMe && getMe();
@@ -820,8 +891,9 @@ export function installRailCityControl(ctx){
       spawnPlayer(VOLT_WEDGE, x, z, me?me.yaw:0);
     }
     const now=getMe && getMe();
-    if(now){ now.hp=100; now.totaled=false; }
+    if(now){ now.hp=100; now.totaled=false; now.tornadoCaught=false; now.tornadoIn=false; now.air=false; now.vy=0; }
     if(setFormDrive) setFormDrive('car');
+    const kitty=getKitty && getKitty(); if(kitty) kitty.visible=false;
     popup('VOLT WEDGE!<small>stainless pickup · 20 pretend coins</small>');
     return true;
   }
@@ -850,7 +922,8 @@ export function installRailCityControl(ctx){
     VOLT_WEDGE, POLICE_WEDGE,
     openPanel, closePanel, togglePanel, paintPanel,
     setTraffic, setTrafficSpeed, setTrafficCrashes, setSnow, setRain,
-    spawnTornado, stopTornado, get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,on:true}:null; },
+    spawnTornado, stopTornado, preTick, efStats,
+    get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,on:true,chaseT:tornado.chaseT||0}:null; },
     get incidents(){ return incidents.map(i=>({id:i.id,x:i.x,z:i.z,t:i.t,fire:i.fire,player:i.player,phase:i.phase,tow:!!i.responders.find(e=>e.id==='tow'), police:!!i.responders.find(e=>e.id==='police'), amb:!!i.responders.find(e=>e.id==='ambulance'), firetruck:!!i.responders.find(e=>e.id==='fire')})); },
     onAiCrash, forceAiCrash, startIncident,
     applyDamage, damageFromWreck, repairCar, totalCar, hopOutCat, hopInCar, walkCat,
