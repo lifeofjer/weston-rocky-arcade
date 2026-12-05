@@ -64,7 +64,9 @@ try {
   const html = await fetch(`${origin}/games/rail-city-3d.html`).then(r=>r.text());
   if(!html.includes('PLAY TOGETHER') || !html.includes('tabby-cat')) throw new Error('rail city page missing new features');
   if(!html.includes('gmTag') || !html.includes('gmDerail') || !html.includes('gameHud')) throw new Error('mini-game UI missing');
-  if(!html.includes('play9')) throw new Error('html not on play9');
+  if(!html.includes('play10')) throw new Error('html not on play10');
+  if(!html.includes('CITY CONTROL') || !html.includes('rail-city-control.js')) throw new Error('rail city missing City Control');
+  if(/cybertruck/i.test(html)) throw new Error('rail city still says Cybertruck');
   if(!html.includes('2015 RAM POWER WAGON') && !html.includes('arcade-cars.js')) throw new Error('rail city missing shared Ram roster');
   if(!html.includes('addRamp') || !html.includes('groundY') || !html.includes('packTrain')) throw new Error('ramps / shared world helpers missing');
   if(!html.includes('buildLodKit') || !html.includes('showDetail') || !html.includes('TBLOB') || !html.includes('InstancedMesh')) throw new Error('per-type car LOD missing');
@@ -180,7 +182,7 @@ try {
   if(guestWorld) throw new Error('guest world snapshot was relayed');
 
   const page = await fetch(`${origin}/index.html`).then(r=>r.text());
-  if(!page.includes('rail-city-3d.html?v=play9')) throw new Error('arcade card not cache-busted to play9');
+  if(!page.includes('rail-city-3d.html?v=play10')) throw new Error('arcade card not cache-busted to play10');
   if(!page.includes('crash-test-3d.html?v=play9')) throw new Error('crash test arcade card missing');
   if(!page.includes('og:image') || !page.includes('https://westonandrockysarcade.com/og-image.png')) throw new Error('index missing arcade OG image');
   if(!page.includes('rel="canonical"') || !page.includes('twitter:card')) throw new Error('index missing canonical/twitter card');
