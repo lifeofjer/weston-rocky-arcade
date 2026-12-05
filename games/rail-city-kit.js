@@ -160,15 +160,18 @@ export function installKit(ctx){
         crush:+(e.crush||0).toFixed(3), hits:e.hits|0, fire:+(e.fire||0).toFixed(1),
         pid: e.pid || (e===me && net ? net.id : ''),
         w: e.lastWreck || null,
+        hp: e.hp!=null?+(e.hp.toFixed(1)):100,
+        id: e.id || '',
       });
     }
-    return { seq: ++worldSeq, game, train: packTrain(), cars };
+    return { seq: ++worldSeq, game, train: packTrain(), cars, city: ctx.packCity ? ctx.packCity() : undefined };
   }
 
   function applyWorld(snap){
     if(!snap || (snap.seq|0) < appliedSeq) return;
     appliedSeq = snap.seq|0;
     applyGame(snap.game);
+    if(snap.city && ctx.applyCity) ctx.applyCity(snap.city, true);
     if(applyTrainSnap) applyTrainSnap(snap.train);
     const keep = new Set();
     const me = getMe();
@@ -189,7 +192,7 @@ export function installKit(ctx){
       let e = worldCars.get(c.i);
       if(c.pid && remotes.get(c.pid)) e = remotes.get(c.pid).e;
       if(!e){
-        const mode = c.pid ? 'net' : (c.m==='parked' ? 'parked' : 'ai');
+        const mode = c.pid ? 'net' : (c.m==='parked' ? 'parked' : c.m==='city' ? 'parked' : 'ai');
         e = newCar(c.ci|0, c.x, c.z, c.yaw, mode, c.i);
         e.net = true; e.netWorld = !c.pid; e.pid = c.pid || '';
         worldCars.set(c.i, e);
@@ -198,7 +201,10 @@ export function installKit(ctx){
       e.tx = c.x; e.ty = c.y; e.tz = c.z; e.tyaw = c.yaw; e.tfwd = c.fwd;
       e.crush = c.crush; e.hits = c.hits; e.fire = Math.max(e.fire||0, c.fire||0);
       e.pid = c.pid || e.pid;
+      if(c.hp!=null) e.hp = c.hp;
+      if(c.id) e.id = c.id;
       if(c.m === 'tumble' || c.m === 'wreck') e.mode = c.m;
+      else if(c.m === 'city'){ e.mode = 'city'; e.responder = true; }
       else if(e.mode !== 'tumble') e.mode = e.netWorld ? 'ai' : e.mode;
       if(c.w && (!e.appliedWreck || c.w.n > e.appliedWreck)){
         if(e.lastWreck && e.lastWreck.seed === c.w.seed) e.appliedWreck = Math.max(e.appliedWreck||0, c.w.n);
@@ -216,6 +222,10 @@ export function installKit(ctx){
   function handleEvent(ev, from){
     if(!ev) return;
     if(ev.kind === 'game' && ev.game){ applyGame(ev.game); return; }
+    if(ev.kind === 'city' && ev.city){
+      if(!isHost() && ctx.applyCity) ctx.applyCity(ev.city, true);
+      return;
+    }
     if(ev.kind === 'hit' && isHost()){
       const me = getMe();
       let e = null;
@@ -448,7 +458,7 @@ export function installKit(ctx){
     ROSTER.forEach((d,i)=>{
       const b = document.createElement('button');
       b.className = 'pe'+(i===rescue.pickCi?' on':'');
-      b.innerHTML = `${d.name}<small>${(d.police && d.type==='cyber')?'POLICE TRUCK':(TYPE[d.type]||d.type)} · ${Math.round(d.top*2.237)} MPH</small>`;
+      b.innerHTML = `${d.name}<small>${ctx.carKind?ctx.carKind(d):((d.police && d.type==='cyber')?'POLICE WEDGE':(TYPE[d.type]||d.type))} · ${Math.round(d.top*2.237)} MPH</small>`;
       b.onclick = ()=>{ rescue.pickCi = i; [...gr.children].forEach((x,k)=>x.classList.toggle('on',k===i)); };
       b.ondblclick = ()=> takeCar(i);
       gr.appendChild(b);
@@ -561,6 +571,8 @@ export function installKit(ctx){
     updateRemotes, sendMine, remotes, EMOJI,
     netOn, isHost, tickGame, updateHud, noteHit, noteDerail, packWorld, applyWorld,
     myId:()=>net && net.id, sendDerail:()=>{ if(netOn()) net.sendEvent({ kind:'derail' }); },
+    sendEvent: ev => { if(netOn()) net.sendEvent(ev); },
+    sendWorldSoon: ()=>{ lastWorld = 0; },
     get game(){ return game; },
   };
 }

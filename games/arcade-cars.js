@@ -428,35 +428,50 @@ export function createVehicleSystem(THREE, mergeGeometries, opts={}){
         else for(const s of [-1,1]) wheel(s*(W/2-ww/2-.03),AR,d.r,ww);
       }
     } else if(t==='cyber'){
-      const r=d.r, R=r+.08, AF=d.af*L, AR=d.ar*L, clr=d.clr, belt=1.3, zap=-.05*L, ap=1.92;
-      const P=[[zr+.02,.62],[zr+.12,clr]];
-      for(const a of [AR,AF]) P.push([a-R-.08,clr],[a-R*.72,r+R*.82],[a+R*.72,r+R*.82],[a+R+.08,clr]);
-      P.push([zf-.15,clr],[zf,.75],[zf+.02,1.05],[zf*.45,belt],[zr*.6,belt],[zr,1.32]);
-      mk(sideExtrude(P,W,.012,8),paint,0,0,0);
-      const yf=z=>1.05+(ap-1.05)*(zf-z)/(zf-zap), yr=z=>ap+(1.32-ap)*(zap-z)/(zap-zr);
-      const U=[[zf*.45,belt-.02],[zap,ap],[zr,1.32],[zr*.6,belt-.02]];
-      mk(sideExtrude(U,W*.9,.012,4),paint,0,0,0);
-      B(W*.8,1.0,2.0,MAT.interior,0,belt+.25,.2);
-      slope(zf*.42,yf(zf*.42)+.01,zap+.15,ap-.02,W*.82,MAT.glass,{glass:true,off:.02});
-      { const z1=zf*.38, z2=zr*.25; const ip=[[z1,belt+.06],[z1,yf(z1)-.07],[zap,ap-.1],[z2,yr(z2)-.07],[z2,belt+.06]]; for(const s of [-1,1]) mk(sideExtrude(ip,.02,0,1),MAT.glass,s*(W*.45+.004),0,0,{glass:true}); }
-      B(W*.96,.045,.06,MAT.head,0,1.04,zf+.03); B(W*.96,.05,.05,MAT.tail,0,1.29,zr-.01);
-      for(const s of [-1,1]) B(.03,.55,1.5,paint,s*(W/2+.012),.95,AF-R-.95,{part:'door',seg:true});
-      for(const s of [-1,1]) B(.03,.55,1.2,paint,s*(W/2+.012),.95,AR+R+.75,{part:'door',seg:true});
-      B(W*.9,.25,.2,MAT.black,0,clr+.2,zf-.05,{part:'bumper',seg:true});
-      { const hg=new THREE.Group(); hg.position.set(0,1.08,zf*.18); hg.userData.part='hood'; hg.userData.hood=true;
-        const hm=new THREE.Mesh(new THREE.BoxGeometry(W*.72,.04,zf*.28), paint); hm.position.set(0,.02,zf*.12); hg.add(hm); g.add(hg); }
-      for(const s of [-1,1]) B(.18,.1,.16,MAT.black,s*(W*.45+.12),belt+.18,zf*.38,{part:'mirror'});
-      for(const a of [AF,AR]) for(const s of [-1,1]) wheel(s*(W/2-.2),a,r,.34,{front:a>0,rim:MAT.rimDark});
+      // Angular stainless electric pickup: flat triangular wedge, brushed-steel panels,
+      // front+rear light bars, tonneau-cover bed, big wheels. Generic — not a trademark.
+      const r=Math.max(d.r||.48,.48), R=r+.1, AF=d.af*L, AR=d.ar*L, clr=d.clr||.38;
+      const steel=paint;
+      B(W*.94,.16,L*.9, MAT.black, 0, r*.42, -.04);
+      const P=[[zr+.02,.52],[zr+.12,clr],
+        [AR-R-.1,clr],[AR-R*.7,r+R*.78],[AR+R*.7,r+R*.78],[AR+R+.1,clr],
+        [AF-R-.1,clr],[AF-R*.7,r+R*.78],[AF+R*.7,r+R*.78],[AF+R+.1,clr],
+        [zf-.06,clr+.04],[zf,.38],[zf*.62,1.08],[zf*.18,1.68],[zr*.22,1.74],[zr*.55,1.38],[zr+.02,1.22]];
+      mk(sideExtrude(P,W,.01,10),steel,0,0,0);
+      B(W*.78,.06,1.55,steel,0,1.72,-.08);
+      B(W*.9,.08,1.9,MAT.black,0,1.20,zr+.95);
+      B(W*.86,.05,1.85,steel,0,1.26,zr+.95);
+      B(W*.72,.9,1.7,MAT.interior,0,1.15,.15);
+      slope(zf*.55,1.08,zf*.2,1.66,W*.78,MAT.glass,{glass:true,off:.02});
+      for(const s of [-1,1]) B(.03,.42,1.15,MAT.glass,s*(W/2+.01),1.38,.05,{glass:true});
+      B(W*.7,.4,.04,MAT.glass,0,1.42,zr*.35,{glass:true});
+      B(W*.98,.07,.08,MAT.head,0,.72,zf+.02);
+      B(W*.98,.04,.06,MAT.chrome,0,.82,zf+.01);
+      B(W*.98,.07,.07,MAT.tail,0,1.22,zr-.01);
+      B(W*.6,.04,.05,MAT.amber,0,1.28,zr-.02);
+      B(W*.96,.22,.18,MAT.black,0,.48,zf-.04,{part:'bumper',seg:true});
+      B(W*.9,.16,.14,MAT.black,0,.55,zr+.04,{part:'bumper',seg:true});
+      for(const s of [-1,1]){
+        B(.04,.62,1.35,steel,s*(W/2+.015),.98,AF-R-.7,{part:'door',seg:true});
+        B(.18,.09,.16,MAT.black,s*(W*.46+.1),1.58,zf*.28,{part:'mirror'});
+      }
+      { const hg=new THREE.Group(); hg.position.set(0,.95,zf*.28); hg.userData.part='hood'; hg.userData.hood=true;
+        const hm=new THREE.Mesh(new THREE.BoxGeometry(W*.8,.05,zf*.38), steel); hm.position.set(0,.04,0); hg.add(hm); g.add(hg); }
+      for(const a of [AF,AR]) for(const s of [-1,1]) wheel(s*(W/2-.22),a,r,.38,{front:a>0,rim:MAT.rimDark});
+      B(W*.72,.08,.28,MAT.black,0,1.82,zf*.05);
+      B(W*.68,.06,.22,MAT.head,0,1.88,zf*.05,{part:'lightbar'});
+      B(W*.72,.08,.22,MAT.black,0,1.42,zr+.15);
+      B(W*.68,.05,.16,MAT.tail,0,1.48,zr+.15,{part:'lightbar'});
       if(d.police || d.bar){
         const rb=MAT.red.clone(), bb=MAT.blue.clone(); lightBars=[rb,bb];
-        B(1.55,.1,.42,MAT.black,0,ap+.06,-.05*L);
-        B(.68,.16,.34,rb,-.34,ap+.18,-.05*L,{part:'lightbar'}); B(.68,.16,.34,bb,.34,ap+.18,-.05*L,{part:'lightbar'});
+        B(1.62,.1,.44,MAT.black,0,1.86,-.08);
+        B(.72,.16,.34,rb,-.36,1.98,-.08,{part:'lightbar'}); B(.72,.16,.34,bb,.36,1.98,-.08,{part:'lightbar'});
         for(const s of [-1,1]) B(.035,.48,1.35,MAT.white,s*(W/2+.018),.98,AF-R-.9);
         const ptex=canvasTex(THREE, ANISO, 256,64,(c,w,h)=>{ c.fillStyle='#f4f4f4'; c.fillRect(0,0,w,h); c.fillStyle='#111'; c.font='bold 34px Arial Black,Arial'; c.textAlign='center'; c.textBaseline='middle'; c.fillText('POLICE',w/2,h/2+2); });
         const pmat=new THREE.MeshStandardMaterial({map:ptex, roughness:.45, side:THREE.DoubleSide});
         for(const s of [-1,1]){ const pl=new THREE.Mesh(new THREE.PlaneGeometry(1.7,.3), pmat); pl.position.set(s*(W/2+.022),1.08,.05); pl.rotation.y=s*Math.PI/2; g.add(pl); }
       }
-      top=ap+(d.bar||d.police?0.2:0);
+      top=1.95+(d.bar||d.police?0.22:0);
     } else if(t==='semi' || t==='tsemi'){
       const aero=d.aero||t==='tsemi', trailerMat=new THREE.MeshPhysicalMaterial({color:0xf4f4f6, metalness:.3, roughness:.35, clearcoat:.6, side:THREE.DoubleSide}); body.push(trailerMat);
       B(1.1,.32,L-.4,MAT.black,0,.95,0);

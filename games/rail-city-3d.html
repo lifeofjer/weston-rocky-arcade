@@ -94,11 +94,38 @@ button:hover,.btn:hover{border-color:#ff4040}
 #ptMiniGames button.on{background:#ff4040;border-color:#fff}
 #ptMiniGames button:disabled{opacity:.45}
 #fps{position:absolute;right:14px;top:200px;background:rgba(0,0,0,.72);border:2px solid #7cf;padding:5px 8px;font-weight:bold;font-size:12px;line-height:1.35;box-shadow:4px 4px 0 #000;z-index:5;white-space:nowrap}
+#cityBtn{margin-left:6px;background:#7a2cff}
+#hpWrap{position:absolute;left:50%;top:52px;transform:translateX(-50%);width:min(280px,70vw);z-index:4}
+#hpWrap.hidden{display:none!important}
+#hpLabel,#hpStage{font-size:12px;font-weight:bold;text-shadow:2px 2px 0 #000;text-align:center}
+#hpBar{height:14px;background:#111;border:3px solid #ffd21e;box-shadow:3px 3px 0 #000;margin:3px 0}
+#hpFill{height:100%;width:100%;background:#4cff6a}
+#cityPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,94vw);max-height:86vh;overflow:auto;background:rgba(8,10,30,.96);border:4px solid #ffd21e;box-shadow:8px 8px 0 #000;padding:14px 16px;z-index:12}
+#cityPanel h2{margin:0 0 6px;color:#ff8a1e;text-shadow:2px 2px 0 #000;letter-spacing:1px}
+#cityPanel p,#cityPanel small{color:#cde;font-size:13px;line-height:1.35}
+#cityPanel .cityRow{margin:10px 0;padding:8px;background:rgba(0,0,0,.35);border:2px solid #7cf}
+#cityPanel label{display:block;font-weight:bold;margin-bottom:4px}
+#cityPanel input[type=range]{width:100%}
+#cityPanel .cityBtns button{margin:4px 4px 0 0}
+#cityEfBtns{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+#cityEfBtns button.on{background:#ff4040;border-color:#fff}
+#pads{position:fixed;inset:0;z-index:7;pointer-events:none}
+#stick{position:absolute;left:18px;bottom:18px;width:130px;height:130px;border-radius:50%;background:rgba(0,0,0,.35);border:3px solid #ffd21e;pointer-events:auto}
+#nub{position:absolute;left:45px;top:45px;width:40px;height:40px;border-radius:50%;background:#ffd21e;border:3px solid #000}
+#padBtns{position:absolute;right:14px;bottom:190px;display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+#padBtns button{min-width:96px;min-height:48px;font-size:16px}
+#padCity{background:#7a2cff}
+#padHop{background:#ff8a1e;min-width:120px}
+body.touch #pads, #pads.show{display:block!important}
+@media (hover:hover) and (pointer:fine){#pads{display:none}}
+@media (hover:none), (pointer:coarse){#pads{display:block}}
+#sel:not(.hidden) ~ #pads{display:none!important}
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
 </head><body>
 <div id="ui">
-  <div id="topl"><div id="logo">RAIL CITY 3D<small>by Weston and Rocky</small></div><a class="btn pe" href="../index.html">🕹 ARCADE</a> <button id="ptOpenIn" class="pe" style="margin-left:6px;background:#2a6cff">PLAY TOGETHER</button></div>
+  <div id="topl"><div id="logo">RAIL CITY 3D<small>by Weston and Rocky</small></div><a class="btn pe" href="../index.html">🕹 ARCADE</a> <button id="ptOpenIn" class="pe" style="margin-left:6px;background:#2a6cff">PLAY TOGETHER</button> <button id="cityBtn" class="pe hidden">CITY CONTROL</button></div>
+  <div id="hpWrap" class="hidden"><div id="hpLabel">CAR</div><div id="hpBar"><div id="hpFill"></div></div><div id="hpStage">OK</div></div>
   <div id="ptMini" class="hidden"></div>
   <div id="vname" class="hidden"></div>
   <div id="stats" class="hidden">WRECKS <b id="sw">0</b><br>BIGGEST HIT <b id="sh">0</b> MPH<br>TRAIN <b id="st">-</b></div>
@@ -122,7 +149,7 @@ button:hover,.btn:hover{border-color:#ff4040}
 <div id="sel">
   <h1>RAIL CITY 3D</h1>
   <div class="by">by Weston and Rocky</div>
-  <p>Drive anywhere in a giant 3D city. No race, just drive! A huge diesel freight train comes through the crossings. Park on the tracks and... CRUNCH! Sometimes the train jumps the tracks! Police Cybertrucks patrol the streets. Crash, and the Cat City tabby runs to the 100-level garage for a new car.</p>
+  <p>Drive anywhere in a giant 3D city. No race, just drive! A huge diesel freight train comes through the crossings. Park on the tracks and... CRUNCH! Sometimes the train jumps the tracks! Police Volt Wedge trucks patrol the streets. Crash, and the Cat City tabby runs to the 100-level garage for a new car. Host opens City Control (C) to set traffic, crashes, tornado, and snow — both players see the same city.</p>
   <div style="color:#ffd21e;font-weight:bold;margin-top:6px">PICK YOUR CAR (arrows + ENTER):</div>
   <div id="grid"></div>
   <div><button id="go" class="pe">▶ DRIVE!</button> <button id="ptOpen" class="pe">PLAY TOGETHER</button> <a href="../index.html" style="color:#7cf;margin-left:12px">← arcade</a></div>
@@ -165,6 +192,16 @@ button:hover,.btn:hover{border-color:#ff4040}
   <div style="margin-top:8px"><button id="gGo" class="pe" style="background:#ff4040;font-size:22px;padding:10px 20px">▶ DRIVE THIS CAR</button> <button id="gCat" class="pe">🐱 LET THE CAT PICK</button></div>
 </div>
 <div id="selName"></div>
+<div id="pads">
+  <div id="stick"><div id="nub"></div></div>
+  <div id="padBtns">
+    <button id="padCity" class="pe">CITY</button>
+    <button id="padHop" class="pe">HOP OUT</button>
+    <button id="padJump" class="pe" style="background:#4cff6a">JUMP</button>
+    <button id="padBrake" class="pe">BRAKE</button>
+    <button id="padHorn" class="pe">HORN</button>
+  </div>
+</div>
 <div id="loading">Rocky is building the city... wait wait</div>
 <div id="err" class="hidden"></div>
 <script>
@@ -175,8 +212,9 @@ window.addEventListener('error', function(ev){ (window.RC_ERRS = window.RC_ERRS 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { installKit } from './rail-city-kit.js?v=play9'; // tabby-cat + shared world + per-type car LOD + guest collide
-import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play9';
+import { installKit } from './rail-city-kit.js?v=play10'; // tabby-cat + shared world + per-type car LOD + guest collide
+import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play10';
+import { installRailCityControl } from './rail-city-control.js?v=play10';
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3;
 const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -289,7 +327,9 @@ function updateShards(dt){ let moving=false; for(const s of SH.list){ if(s.rest)
 
 // ================= VEHICLES =================
 const ROSTER=makeRoster();
-const POLICE_CYBER=ROSTER.findIndex(d=>d.name==='POLICE CYBERTRUCK');
+for(const d of ROSTER){ if(d.type==='cyber'){ d.name=d.police?'POLICE WEDGE':'VOLT WEDGE'; d.tesla=false; d.wedgeTruck=true; } }
+const POLICE_CYBER=ROSTER.findIndex(d=>d.type==='cyber' && d.police);
+const VOLT_WEDGE=ROSTER.findIndex(d=>d.type==='cyber' && !d.police);
 const TRAFFIC=ROSTER.map((d,i)=>i).filter(i=>!ROSTER[i].big && ROSTER[i].type!=='monster');
 const BIGS=ROSTER.map((d,i)=>i).filter(i=>ROSTER[i].big);
 
@@ -682,7 +722,7 @@ function newCar(ci,x,z,yaw,mode,sid){
   const e={sid:sid!=null?sid:nextSid++,ci,def,G,g,mode,yaw,L:def.L,W,fwd:0,lat:0,V:new V3(),v:new V3(),w:new V3(),com,top,crush:0,dmg:0,cd:0,landCd:0,sleepT:0,hits:0,fire:0,smokeT:0,corners:[],ai:null,steer:0,mass:def.mass,mu:.6,born:performance.now(),vy:0,air:false,inst:!!inst,squash:1,detailOn:false,detailWrecked:false};
   if(sid!=null && sid>=nextSid) nextSid=sid+1;
   for(const cx of [-W/2,W/2]) for(const cy of [-com,top-com]) for(const cz of [-e.L/2,e.L/2]) e.corners.push(new V3(cx,cy,cz));
-  e.I=e.mass*(e.L*e.L+W*W+top*top)/14; ents.push(e); return e; }
+  e.I=e.mass*(e.L*e.L+W*W+top*top)/14; e.hp=100; e.totaled=false; ents.push(e); return e; }
 function removeCar(e){ scene.remove(e.G); const i=ents.indexOf(e); if(i>=0) ents.splice(i,1); if(e.isTrain) return;
   if(e.inst){
     if(e.detailOn && e.g && !e.g.userData.dummy){
@@ -720,6 +760,10 @@ function wreck(e, wpt, wdir, sev, opts={}){
     e.squash=Math.max(.35, 1-e.crush*.45);
     if(sev>.6) e.fire=Math.max(e.fire, 10+sev*18);
     if(!opts.fromNet && window.RC_KIT && window.RC_KIT.noteHit) window.RC_KIT.noteHit(e,wpt,wdir,sev,seed);
+    if(!opts.fromNet && window.RC_CTRL){
+      window.RC_CTRL.damageFromWreck(e, sev);
+      if(e===me && sev>.35 && !e._inc && !e.totaled){ e._inc=true; window.RC_CTRL.startIncident(e.G.position.x, e.G.position.z, [e], {fire:e.fire>0, player:true}); }
+    }
     return 0;
   }
   let rng=seed>>>0; const rnd=()=>{ rng=(rng*1664525+1013904223)>>>0; return rng/4294967296; };
@@ -753,6 +797,10 @@ function wreck(e, wpt, wdir, sev, opts={}){
   // torn metal / plastic / glass shards that stay on the ground
   const nS=Math.round(5+sev*24); for(let i=0;i<nS;i++) shard(wpt.clone().add(new V3((rnd()-.5)*1.6,(rnd()-.2)*.8,(rnd()-.5)*1.6)), new V3(wdir.x*(2+rnd()*7)*sev+(rnd()-.5)*8, 1+rnd()*5, wdir.z*(2+rnd()*7)*sev+(rnd()-.5)*8), i%3===0?0x18181a:i%3===1?e.def.color:0xbfe8ff, .15+rnd()*.3);
   if(!opts.fromNet && window.RC_KIT && window.RC_KIT.noteHit) window.RC_KIT.noteHit(e,wpt,wdir,sev,seed);
+  if(!opts.fromNet && window.RC_CTRL){
+    window.RC_CTRL.damageFromWreck(e, sev);
+    if(e===me && sev>.35 && !e._inc && !e.totaled){ e._inc=true; window.RC_CTRL.startIncident(e.G.position.x, e.G.position.z, [e], {fire:e.fire>0, player:true}); }
+  }
   // scorched, scraped paint
   for(const mat of e.g.userData.body){ mat.color.lerp(SCORCH, clamp(.12+.5*sev,0,.62)); mat.roughness=Math.min(.85,mat.roughness+.4*sev); if(mat.clearcoat!==undefined) mat.clearcoat=Math.max(0,mat.clearcoat-sev); mat.metalness=Math.max(.15,mat.metalness-.35*sev); }
   if(sev>.6) e.fire=Math.max(e.fire, 10+sev*18);
@@ -793,7 +841,11 @@ const COLB=new Map(), COLC=28;
 function _ck(i,j){ return i*10007+j; }
 function hitPair(A,B){
   const rr=(A.L+B.L)/2+1; if(Math.abs(A.G.position.x-B.G.position.x)>rr || Math.abs(A.G.position.z-B.G.position.z)>rr || Math.abs(A.G.position.y-B.G.position.y)>4) return;
-  const mv=m=>m.mode==='drive'||m.mode==='tumble'||m.mode==='ai'||m.mode==='net'; if(!mv(A)&&!mv(B)) return; if(A.mode==='ai'&&B.mode==='ai') return; if(A.mode==='ai'&&!mv(B)) return; if(B.mode==='ai'&&!mv(A)) return;
+  if(A.mode==='city'||B.mode==='city'||A.responder||B.responder) return;
+  const mv=m=>m.mode==='drive'||m.mode==='tumble'||m.mode==='ai'||m.mode==='net'; if(!mv(A)&&!mv(B)) return;
+  const aiAi=A.mode==='ai'&&B.mode==='ai';
+  if(aiAi && !(window.RC_CTRL && window.RC_CTRL.city.crashes)) return;
+  if(A.mode==='ai'&&!mv(B)) return; if(B.mode==='ai'&&!mv(A)) return;
   let bp=null; const ca=circlesInto(A,_circA), cb=circlesInto(B,_circB);
   for(const p of ca) for(const q of cb){ const dx=q.x-p.x, dz=q.z-p.z, dd=Math.hypot(dx,dz), r2=p.r+q.r; if(dd<r2 && (!bp || r2-dd>bp.ov)) bp={dx,dz,d:dd,ov:r2-dd,px:(p.x+q.x)/2,pz:(p.z+q.z)/2}; }
   if(!bp) return;
@@ -812,7 +864,8 @@ function hitPair(A,B){
   if(rv>3){ const sA=clamp((rv-3)/24*(2*mB/tot),0,.95), sB=clamp((rv-3)/24*(2*mA/tot),0,.95);
     if(A.cd<=0){ wreck(A,pt,new V3(-nx,0,-nzz),sA); A.cd=.25; } if(B.cd<=0){ wreck(B,pt,new V3(nx,0,nzz),sB); B.cd=.25; }
     sparks(pt,Math.min(30,rv*1.5|0),new V3(nx,0,nzz)); crashSnd(clamp(rv/30,0,1),rv>10); shake=Math.max(shake,Math.min(.6,rv*.02));
-    if(A===me||B===me){ bigHit=Math.max(bigHit,Math.round(rv*2.237)); if(rv>18){ startSlow(A===me?B:A,2.2); popup(`CRASH!<small>${Math.round(rv*2.237)} MPH</small>`); } } }
+    if(A===me||B===me){ bigHit=Math.max(bigHit,Math.round(rv*2.237)); if(rv>18){ startSlow(A===me?B:A,2.2); popup(`CRASH!<small>${Math.round(rv*2.237)} MPH</small>`); } }
+    else if(aiAi && window.RC_CTRL) window.RC_CTRL.onAiCrash(A,B); }
 }
 function collideNear(A, seen){
   const ix=Math.floor(A.G.position.x/COLC), jz=Math.floor(A.G.position.z/COLC);
@@ -836,9 +889,9 @@ function carCars(){
 }
 
 // ================= PLAYER DRIVING =================
-const keys={}; let mode='select', shake=0, slow=null, slowCool=0, popT=0, wreckedT=0;
+const keys={}; let mode='select', shake=0, slow=null, slowCool=0, popT=0, wreckedT=0, formDrive='car', kitty=null;
 const _F=new V3(), _R=new V3();
-function drivePlayer(e,dt){ const d=e.def, inp=mode==='play';
+function drivePlayer(e,dt){ if(window.RC_CTRL && window.RC_CTRL.form==='cat') return; const d=e.def, inp=mode==='play';
   const up=inp&&(keys.ArrowUp||keys.KeyW), dn=inp&&(keys.ArrowDown||keys.KeyS), lf=inp&&(keys.ArrowLeft||keys.KeyA), rt=inp&&(keys.ArrowRight||keys.KeyD), hb=inp&&keys.Space;
   const wl=e.g.userData.wheels.length, crip=wl>=4?1:wl>=3?.6:.3, dmgK=1-Math.min(.5,e.crush*.4), top=d.top*dmgK*crip, acc=d.acc*crip;
   const st=(lf?1:0)-(rt?1:0); e.steer+=(st-e.steer)*Math.min(1,dt*7);
@@ -882,13 +935,19 @@ function drivePlayer(e,dt){ const d=e.def, inp=mode==='play';
   for(const w of e.g.userData.wheels){ w.userData.spin.rotation.x+=vf*dt/w.userData.r; if(w.userData.front) w.rotation.y=e.steer*.42; }
 }
 function playerHitBy(what){ if(!me) return; me.killedBy=what; }
-function playerSettled(){ const up=_v.set(0,1,0).applyQuaternion(me.G.quaternion).y; if(me.crush<.4 && up>.8 && me.g.userData.wheels.length>=3){ me.mode='drive'; me.V.set(0,0,0); me.fwd=0; me.yaw=Math.atan2(_v.set(0,0,1).applyQuaternion(me.G.quaternion).x,_v.z); me.G.quaternion.setFromEuler(new THREE.Euler(0,me.yaw,0)); me.G.position.y=me.com; return; }
+function playerSettled(){ const up=_v.set(0,1,0).applyQuaternion(me.G.quaternion).y;
+  if(window.RC_CTRL){
+    window.RC_CTRL.damageFromWreck(me, Math.max(me.crush||0, .45));
+    if(me.hp<=0 || me.totaled) return;
+    if(me.crush<.55 && up>.8 && me.g.userData.wheels.length>=3){ me.mode='drive'; me.V.set(0,0,0); me.fwd=0; me.yaw=Math.atan2(_v.set(0,0,1).applyQuaternion(me.G.quaternion).x,_v.z); me.G.quaternion.setFromEuler(new THREE.Euler(0,me.yaw,0)); me.G.position.y=me.com; return; }
+  }
+  if(me.crush<.4 && up>.8 && me.g.userData.wheels.length>=3){ me.mode='drive'; me.V.set(0,0,0); me.fwd=0; me.yaw=Math.atan2(_v.set(0,0,1).applyQuaternion(me.G.quaternion).x,_v.z); me.G.quaternion.setFromEuler(new THREE.Euler(0,me.yaw,0)); me.G.position.y=me.com; return; }
   if(wreckedT<=0){ wreckedT=999; $('prompt').innerHTML='YOUR CAR IS TOTALED!<small>The cat is running to the 100-level garage!</small>'; $('prompt').classList.remove('hidden'); say(pick(LINES.mine)); if(window.RC_KIT) window.RC_KIT.startRescue(); } }
 
 // ================= AI TRAFFIC =================
 function laneOff(a,dir,i,j){ const road=(dir===0||dir===2)?GX[j]:GX[i]; return HWY(road)?a.hw:3.3; }
 function nodeNext(i,j,dir){ return [i+(dir===0?1:dir===2?-1:0), j+(dir===1?1:dir===3?-1:0)]; }
-function aiStep(e,dt){ const a=e.ai, P=e.G.position;
+function aiStep(e,dt){ if(e.mode==='city'||e.responder) return; const a=e.ai, P=e.G.position;
   if(Math.hypot(P.x-camera.position.x,P.z-camera.position.z)>140){ P.x+=Math.sin(e.yaw)*e.fwd*dt; P.z+=Math.cos(e.yaw)*e.fwd*dt; P.y=e.com; e.G.rotation.set(0,e.yaw,0); return; }
   const f=DIRV[a.dir], Nx=GX[a.i], Nz=GX[a.j];
   const dn=(Nx-P.x)*f[0]+(Nz-P.z)*f[1];
@@ -898,6 +957,7 @@ function aiStep(e,dt){ const a=e.ai, P=e.G.position;
   else { const nf=DIRV[a.nd], nr=[-nf[1],nf[0]], no=laneOff(a,a.nd,a.i,a.j), rem=LA-Math.max(0,dn); tx=Nx+nr[0]*no+nf[0]*rem; tz=Nz+nr[1]*no+nf[1]*rem; }
   if(a.nd!==null){ const nf=DIRV[a.nd], past=(P.x-Nx)*nf[0]+(P.z-Nz)*nf[1]; if((a.nd===a.dir && dn<0) || (a.nd!==a.dir && past>-2 && dn<5)){ a.dir=a.nd; [a.i,a.j]=nodeNext(a.i,a.j,a.dir); a.nd=null; } }
   const onH=HWY(a.dir%2===0?GX[a.j]:GX[a.i]); let tgt=onH?25:13;
+  if(window.RC_CTRL) tgt*=window.RC_CTRL.trafficSpeedMul();
   if(a.nd!==null && a.nd!==a.dir && dn<18) tgt=Math.min(tgt,7.5);
   if(a.dir%2===1 && XMAP[GX[a.i]]){ const X=XMAP[GX[a.i]], along=(RZ-P.z)*f[1]; if((X.active||train.derailed) && along>0){ const stop=along-e.L/2-7.2; if(stop>-1.5) tgt=Math.min(tgt,Math.max(0,stop*.7)); } }
   const Fx=Math.sin(e.yaw), Fz=Math.cos(e.yaw);
@@ -916,9 +976,18 @@ function spawnWaiting(cx){ const i=GX.indexOf(cx); for(const sd of [-1,1]){ cons
   const x=cx+(-f[1])*3.3, z=GX[j]+f[1]*along; if(!freeAt(x,z,3)) continue; const e=makeAI(pick(TRAFFIC),ni,nj,dir,along); e.fwd=0; } } }
 function focus(){ if(mode==='select') return SHOW; if(me) return me.G.position; return SHOW; }
 function aiManage(){ const c=focus(); let n=0, cops=0;
-  for(let i=ents.length-1;i>=0;i--){ const e=ents[i]; if(e.net || e.mode!=='ai') continue; if(e.ci===POLICE_CYBER) cops++; if(Math.hypot(e.G.position.x-c.x,e.G.position.z-c.z)>480) removeCar(e); else n++; }
-  if(mode==='play' && n<36) spawnAI(c,50,380);
-  if(mode==='play' && cops<5) spawnAI(c,80,400,POLICE_CYBER);
+  const want=window.RC_CTRL?window.RC_CTRL.trafficCountWanted():36;
+  const copWant=window.RC_CTRL?Math.max(0, Math.round(5*window.RC_CTRL.city.traffic)):5;
+  for(let i=ents.length-1;i>=0;i--){ const e=ents[i]; if(e.net || e.mode!=='ai' || e.responder) continue; if(e.ci===POLICE_CYBER) cops++; if(Math.hypot(e.G.position.x-c.x,e.G.position.z-c.z)>480) removeCar(e); else n++; }
+  if(mode==='play' && n>want){
+    for(let k=0;k<8 && n>want;k++){
+      let far=null, fd=-1;
+      for(const e of ents){ if(e.net||e.mode!=='ai'||e.responder||e===me) continue; const d=Math.hypot(e.G.position.x-c.x,e.G.position.z-c.z); if(d>fd){ fd=d; far=e; } }
+      if(!far) break; removeCar(far); n--;
+    }
+  }
+  if(mode==='play' && n<want){ for(let k=0;k<4 && n<want;k++){ if(spawnAI(c,50,380)) n++; } }
+  if(mode==='play' && cops<copWant && want>0) spawnAI(c,80,400,POLICE_CYBER);
   let wr=0, oldest=null;
   for(const e of ents){ if(e.isTrain||e===me||e.net) continue; if(e.mode!=='wreck'&&e.mode!=='parked') continue; wr++; if(!oldest||e.born<oldest.born) oldest=e; }
   if(wr>45 && oldest && Math.hypot(oldest.G.position.x-c.x,oldest.G.position.z-c.z)>260) removeCar(oldest); }
@@ -1010,6 +1079,11 @@ function updateCam(rdt){
     camera.position.lerp(want,1-Math.pow(.02,rdt)); camLook.lerp(c,1-Math.pow(.001,rdt)); camera.lookAt(camLook); setFov(55,rdt);
     if(slow.t<=0){ slow=null; $('slow').classList.add('hidden'); $('bars').classList.add('hidden'); } return; }
   if(mode==='select'){ orbitA+=rdt*.25; const L=preview?preview.userData.L:5; const R=4+L*.85; camera.position.set(SHOW.x+Math.sin(orbitA)*R, 1.4+L*.12, SHOW.z+Math.cos(orbitA)*R); camera.lookAt(SHOW.x, .8+L*.04, SHOW.z); setFov(50,rdt); return; }
+  if(window.RC_CTRL && window.RC_CTRL.form==='cat' && kitty && kitty.visible){
+    const C=kitty.position, yaw=kitty.rotation.y||0, F=new V3(Math.sin(yaw),0,Math.cos(yaw));
+    const want=C.clone().addScaledVector(F,-7); want.y=3.4;
+    camera.position.lerp(want,1-Math.pow(.02,rdt)); camLook.lerp(C.clone().setY(1.1),1-Math.pow(.01,rdt)); camera.lookAt(camLook); setFov(58,rdt); return;
+  }
   if(!me) return; const P=me.G.position;
   if(me.mode!=='drive'){ orbitA+=rdt*.3; const R=8+me.L*.6; const want=new V3(P.x+Math.sin(orbitA)*R, 3.5+me.L*.15, P.z+Math.cos(orbitA)*R); camera.position.lerp(want,1-Math.pow(.05,rdt)); camLook.lerp(P,1-Math.pow(.01,rdt)); camera.lookAt(camLook); setFov(55,rdt); return; }
   const sp=me.V.length(), F=new V3(Math.sin(me.yaw),0,Math.cos(me.yaw));
@@ -1023,7 +1097,7 @@ function setFov(f,rdt){ camera.fov+=(f-camera.fov)*Math.min(1,rdt*3); camera.upd
 
 // ================= HUD / MINIMAP =================
 function popup(html){ $('pop').innerHTML=html; $('pop').style.opacity=1; popT=2; }
-function setHelp(){ $('help').innerHTML='<b>↑↓←→ / WASD</b> drive · <b>SPACE</b> handbrake · <b>H</b> horn · <b>C</b> camera · <b>F</b> FPS<br><b>N</b> car on tracks · <b>T</b> call train · <b>X</b> derail train · <b>R</b> reset · hit the yellow ramps to JUMP · <b>PLAY TOGETHER</b> Tag / Derail Race'; }
+function setHelp(){ $('help').innerHTML='<b>↑↓←→ / WASD</b> drive · <b>SPACE</b> handbrake · <b>H</b> horn · <b>C</b> City Control · <b>V</b> camera · <b>E</b> hop out · <b>F</b> FPS<br><b>N</b> car on tracks · <b>T</b> call train · <b>X</b> derail train · <b>R</b> reset · hit the yellow ramps to JUMP · <b>PLAY TOGETHER</b> Tag / Derail Race'; }
 const mg=$('mini').getContext('2d'); let miniT=0;
 function drawMini(){ const c=focus(), yaw=me?me.yaw:0, S=.3, Fx=Math.sin(yaw), Fz=Math.cos(yaw), Rx=-Fz, Rz=Fx;
   const T=(x,z)=>{ const dx=x-c.x, dz=z-c.z; return [90+(dx*Rx+dz*Rz)*S, 90-(dx*Fx+dz*Fz)*S]; };
@@ -1043,22 +1117,26 @@ function hud(){ const sp=me&&me.mode==='drive'?me.V.length():0, mph=Math.round(s
 const SHOW=new V3(70,0,462); const POWER_WAGON=ROSTER.findIndex(d=>d.powerWagon); let preview=null, sel=+(localStorage.getItem('railCitySel')); if(!(sel>=0&&sel<ROSTER.length)) sel=POWER_WAGON>=0?POWER_WAGON:10;
 { const disc=new THREE.Mesh(new THREE.CylinderGeometry(7,7.3,.3,48), new THREE.MeshPhysicalMaterial({color:0x202226, metalness:.6, roughness:.25, clearcoat:1})); disc.position.set(SHOW.x,.15,SHOW.z); disc.receiveShadow=true; scene.add(disc); addOb(SHOW.x,SHOW.z,1,1); }
 const TYPE=SHARED_TYPE;
-function carKind(d){ return sharedKind(d); }
+function carKind(d){ if(d && d.type==='cyber') return d.police?'POLICE WEDGE':'VOLT WEDGE'; return sharedKind(d); }
 function buildGrid(){ const gr=$('grid'); gr.innerHTML=''; ROSTER.forEach((d,i)=>{ const b=document.createElement('button'); b.className='pe'+(i===sel?' on':'')+(d.powerWagon?' dad':''); b.innerHTML=`${d.name}<small>${carKind(d)} · ${Math.round(d.top*2.237)} MPH${d.powerWagon?" · DAD'S TRUCK":''}</small>`; b.onclick=()=>{ audio(); setSel(i); }; b.ondblclick=()=>startPlay(); gr.appendChild(b); }); }
 function setSel(i){ sel=(i+ROSTER.length)%ROSTER.length; localStorage.setItem('railCitySel',sel); [...$('grid').children].forEach((b,k)=>b.classList.toggle('on',k===sel)); $('grid').children[sel].scrollIntoView({block:'nearest'});
   if(preview){ scene.remove(preview); preview.traverse(o=>{ if(o.isMesh && !SHARED.has(o.geometry)) o.geometry.dispose(); }); }
   const d=ROSTER[sel]; preview=buildVehicle(d); preview.position.copy(SHOW).setY(.3); preview.userData.L=d.L; scene.add(preview);
-  $('selName').innerHTML=`${d.name}<small>${d.police&&d.type==='cyber'?'POLICE TRUCK':TYPE[d.type]} · TOP SPEED ${Math.round(d.top*2.237)} MPH</small>`; AC && tone(660,.05,'square',.05); }
+  $('selName').innerHTML=`${d.name}<small>${carKind(d)} · TOP SPEED ${Math.round(d.top*2.237)} MPH</small>`; AC && tone(660,.05,'square',.05); }
 function startPlay(){ audio(); if(mode==='play') return; mode='play'; $('sel').classList.add('hidden'); $('selName').classList.add('hidden'); ['vname','stats','mini','speedo','help'].forEach(id=>$(id).classList.remove('hidden'));
   if(preview){ scene.remove(preview); preview=null; }
   let x=-3.3, z=-45, yaw=0;
   if(me){ const P=me.G.position; if(me.mode==='drive'||me.crush<.3){ x=P.x; z=P.z; yaw=me.yaw; if(me.crush<.05) removeCar(me); else { me.mode='parked'; me.fwd=0; } } else { const r=respawnSpot(P); x=r.x; z=r.z; yaw=r.yaw; } }
-  spawnPlayer(sel,x,z,yaw); if(!started){ started=true; if(!(window.RC_KIT && window.RC_KIT.netOn() && !window.RC_KIT.isHost())) firstScene(); } setHelp(); }
-function spawnPlayer(ci,x,z,yaw){ me=newCar(ci,x,z,yaw,'drive'); me.fwd=0; wreckedT=0; $('prompt').classList.add('hidden'); $('vname').textContent='🚗 '+ROSTER[ci].name; camera.position.copy(me.G.position).add(new V3(-Math.sin(yaw)*12,5,-Math.cos(yaw)*12)); }
+  spawnPlayer(sel,x,z,yaw); if(!started){ started=true; if(!(window.RC_KIT && window.RC_KIT.netOn() && !window.RC_KIT.isHost())) firstScene(); } setHelp();
+  if($('cityBtn')) $('cityBtn').classList.remove('hidden'); if($('hpWrap')) $('hpWrap').classList.remove('hidden'); if(window.RC_CTRL) window.RC_CTRL.paintHp(); }
+function spawnPlayer(ci,x,z,yaw){ me=newCar(ci,x,z,yaw,'drive'); me.fwd=0; me.hp=100; me.totaled=false; me._inc=false; wreckedT=0; formDrive='car';
+  if(kitty) kitty.visible=false; if($('padHop')) $('padHop').textContent='HOP OUT';
+  $('prompt').classList.add('hidden'); $('vname').textContent='🚗 '+ROSTER[ci].name; camera.position.copy(me.G.position).add(new V3(-Math.sin(yaw)*12,5,-Math.cos(yaw)*12));
+  if(window.RC_CTRL) window.RC_CTRL.paintHp(); }
 function respawnSpot(P){ let best=null; for(const c of GX){ if(Math.abs(P.x-c)<60){ const z=Math.abs(P.z-RZ)<20?RZ-30:clamp(P.z,-CITY+10,CITY-10); const cand={x:c-3.3,z,yaw:0}; if(!best || Math.abs(cand.x-P.x)<Math.abs(best.x-P.x)) best=cand; } } return best||{x:-3.3,z:-45,yaw:0}; }
 let started=false;
 function firstScene(){ train.s=sMod(XMAP[0].s-24*16); train.v=24; placeTrain(); newCar(pick(TRAFFIC),rand(-2,2),RZ,(Math.random()<.5?0:Math.PI),'parked'); spawnWaiting(0); for(let k=0;k<18;k++) spawnAI(focus(),40,280); for(let k=0;k<5;k++) spawnAI(focus(),50,320,POLICE_CYBER); say(pick(LINES.start)); }
-function toSelect(){ if(window.RC_KIT) window.RC_KIT.endRescueCleanup(); mode='select'; $('sel').classList.remove('hidden'); $('selName').classList.remove('hidden'); ['vname','stats','mini','speedo','help','prompt'].forEach(id=>$(id).classList.add('hidden')); if(me&&me.mode==='drive'){ me.V.set(0,0,0); me.fwd=0; } setSel(sel); }
+function toSelect(){ if(window.RC_KIT) window.RC_KIT.endRescueCleanup(); if(window.RC_CTRL) window.RC_CTRL.closePanel(); mode='select'; $('sel').classList.remove('hidden'); $('selName').classList.remove('hidden'); ['vname','stats','mini','speedo','help','prompt','cityBtn','hpWrap'].forEach(id=>$(id).classList.add('hidden')); if(me&&me.mode==='drive'){ me.V.set(0,0,0); me.fwd=0; } setSel(sel); }
 function resetAll(){ if(window.RC_KIT) window.RC_KIT.endRescueCleanup(); for(const e of [...ents]) if(!e.isTrain && !e.net) removeCar(e); if(train.derailed) restoreTrain(); for(const d of loose) scene.remove(d.o); loose.length=0; SH.list.length=0; SH.dirty=true; SPARK.p=[]; FIRE.p=[]; SMOKE.p=[];
   wreckCount=0; bigHit=0; me=null; slow=null; $('slow').classList.add('hidden'); $('bars').classList.add('hidden'); spawnPlayer(sel,-3.3,-45,0); firstScene(); say(pick(LINES.reset)); }
 function spawnOnTracks(force){ const X=nearestX(focus()); const ci=force!=null?force:Math.random()<.15?pick(BIGS):pick(TRAFFIC); const yaw=(Math.random()<.5?0:Math.PI)+rand(-.35,.35); const e=newCar(ci,X.x+rand(-3,3),RZ+rand(-.4,.4),yaw,'parked'); say(pick(LINES.stuck)); return e; }
@@ -1072,7 +1150,9 @@ addEventListener('keydown',ev=>{
   if(mode==='select'){ if(ev.code==='Enter'||ev.code==='Space') startPlay(); else if(ev.code==='ArrowRight') setSel(sel+1); else if(ev.code==='ArrowLeft') setSel(sel-1); else if(ev.code==='ArrowDown') setSel(sel+3); else if(ev.code==='ArrowUp') setSel(sel-3); return; }
   if(ev.code==='Escape') toSelect();
   else if(ev.code==='KeyH'){ if(me) honk(me.def); }
-  else if(ev.code==='KeyC') camMode=(camMode+1)%3;
+  else if(ev.code==='KeyC'){ if(window.RC_CTRL) window.RC_CTRL.togglePanel(); }
+  else if(ev.code==='KeyV') camMode=(camMode+1)%3;
+  else if(ev.code==='KeyE'){ if(window.RC_CTRL){ if(window.RC_CTRL.form==='car') window.RC_CTRL.hopOutCat(); else window.RC_CTRL.hopInCar(); } }
   else if(ev.code==='KeyN') spawnOnTracks();
   else if(ev.code==='KeyT'){ callTrain(false); say(pick(LINES.call)); }
   else if(ev.code==='KeyX'){ if(window.RC_KIT && window.RC_KIT.netOn() && !window.RC_KIT.isHost()){ window.RC_KIT.sendDerail(); return; } if(train.derailed) return; const lp=train.parts[0].c, P=focus(); if(Math.hypot(lp.x-P.x,lp.z-P.z)<170) derail(); else { callTrain(true); say('Rocky make train derail at crossing! Watch watch!'); } }
@@ -1082,6 +1162,18 @@ addEventListener('keydown',ev=>{
 addEventListener('keyup',ev=>{ keys[ev.code]=false; });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
 $('go').onclick=()=>startPlay();
+{ const st=$('stick'), nub=$('nub');
+  function stickKeys(x,y){ keys.ArrowUp=y<-.35; keys.ArrowDown=y>.35; keys.ArrowLeft=x<-.35; keys.ArrowRight=x>.35; keys.KeyW=keys.ArrowUp; keys.KeyS=keys.ArrowDown; keys.KeyA=keys.ArrowLeft; keys.KeyD=keys.ArrowRight; }
+  function stickAt(e){ const r=st.getBoundingClientRect(), x=(e.clientX-r.left)/r.width*2-1, y=(e.clientY-r.top)/r.height*2-1, l=Math.hypot(x,y)||1, nx=x/Math.max(1,l), ny=y/Math.max(1,l); nub.style.left=(45+nx*32)+'px'; nub.style.top=(45+ny*32)+'px'; stickKeys(nx,ny); }
+  let sid=null;
+  st.addEventListener('pointerdown',e=>{ sid=e.pointerId; st.setPointerCapture(sid); stickAt(e); });
+  st.addEventListener('pointermove',e=>{ if(sid!=null) stickAt(e); });
+  const end=()=>{ sid=null; nub.style.left='45px'; nub.style.top='45px'; stickKeys(0,0); };
+  st.addEventListener('pointerup',end); st.addEventListener('pointercancel',end);
+  const hold=(id,code)=>{ const el=$(id); if(!el) return; const down=()=>{ keys[code]=true; }; const up=()=>{ keys[code]=false; }; el.addEventListener('pointerdown',e=>{ e.preventDefault(); down(); }); el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up); };
+  hold('padJump','Space'); hold('padBrake','Space');
+  if($('padHorn')) $('padHorn').onclick=()=>{ if(me) honk(me.def); };
+}
 
 // ================= LOOP =================
 const clock=new THREE.Clock(); let aiT=0, lodT=0;
@@ -1099,8 +1191,9 @@ function simStep(rdt){ const dt=rdt*(slow?.22:1); if(slowCool>0) slowCool-=rdt;
     if(e.crush>.3 && dc<300){ e.smokeT-=dt; if(e.smokeT<=0){ e.smokeT=e.fire>0?.1:.22; SMOKE.add(P.clone().add(new V3(rand(-.4,.4),2.4,rand(-.4,.4))), new V3(rand(-.3,.3)+.5,rand(3,4.5),rand(-.3,.3)), e.fire>0||e.crush>.7?pick([0x3a3a3a,0x444444,0x505050]):0x888888, rand(1.2,2.2), rand(.8,1.2), -.2, 3.2); } } }
   carCars(); updateLoose(dt); updateShards(dt); SPARK.update(dt); FIRE.update(dt); SMOKE.update(dt);
   if(window.RC_KIT){ window.RC_KIT.updateRescue(dt); window.RC_KIT.updateRemotes(dt); window.RC_KIT.tickGame(dt); window.RC_KIT.updateHud(); }
+  if(window.RC_CTRL) window.RC_CTRL.tick(dt);
   if(host){ aiT-=rdt; if(aiT<=0){ aiT=.5; aiManage(); } }
-  if(wreckedT>0 && !(window.RC_KIT && window.RC_KIT.isRescue())){ wreckedT-=rdt; if(wreckedT<=0 && me && me.mode!=='drive' && mode==='play'){ if(window.RC_KIT) window.RC_KIT.startRescue(); else { const r=respawnSpot(me.G.position); spawnPlayer(me.ci,r.x,r.z,r.yaw); } } }
+  if(wreckedT>0 && !(window.RC_KIT && window.RC_KIT.isRescue()) && !(window.RC_CTRL && window.RC_CTRL.form==='cat')){ wreckedT-=rdt; if(wreckedT<=0 && me && me.mode!=='drive' && mode==='play'){ if(window.RC_KIT) window.RC_KIT.startRescue(); else { const r=respawnSpot(me.G.position); spawnPlayer(me.ci,r.x,r.z,r.yaw); } } }
 }
 function frame(){ requestAnimationFrame(frame); const rdt=Math.min(.05,clock.getDelta()); simStep(rdt);
   if(window.RC_KIT) window.RC_KIT.sendMine(performance.now());
@@ -1118,17 +1211,48 @@ function frame(){ requestAnimationFrame(frame); const rdt=Math.min(.05,clock.get
   const f=focus(), fx=Math.round(f.x), fz=Math.round(f.z); sun.target.position.set(fx,0,fz); sun.position.set(fx+sunDir.x*300,sunDir.y*300,fz+sunDir.z*300);
   renderer.render(scene,camera); }
 addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(Q.pr); renderer.setSize(innerWidth,innerHeight); });
-window.RC_KIT=installKit({
+const kitCtx={
   THREE, $, scene, camera, ROSTER, TYPE, GX, CITY, newCar, removeCar, spawnPlayer, ents, say, popup, LINES,
   getMe:()=>me, setMe:e=>{ me=e; }, getMode:()=>mode, getSel:()=>sel, setCamOverride:v=>{ camOverride=v; }, GARAGE, meow,
-  wreck, packTrain, applyTrainSnap, resetWorld, firstScene, forceDerail, train,
+  wreck, packTrain, applyTrainSnap, resetWorld, firstScene, forceDerail, train, carKind,
+};
+window.RC_KIT=installKit(kitCtx);
+window.RC_CTRL=installRailCityControl({
+  THREE, $, scene, camera, ROSTER, GX, CITY, RHW,
+  newCar, removeCar, spawnPlayer, ents, say, popup,
+  getMe:()=>me, getMode:()=>mode, keys, clamp, rand, pick,
+  wreck, SPARK, SMOKE, FIRE,
+  isHost:()=>!window.RC_KIT||window.RC_KIT.isHost(),
+  netOn:()=>window.RC_KIT&&window.RC_KIT.netOn(),
+  sendEvent:ev=>window.RC_KIT&&window.RC_KIT.sendEvent&&window.RC_KIT.sendEvent(ev),
+  sendWorldSoon:()=>window.RC_KIT&&window.RC_KIT.sendWorldSoon&&window.RC_KIT.sendWorldSoon(),
+  startRescue:()=>window.RC_KIT&&window.RC_KIT.startRescue(),
+  getFormDrive:()=>formDrive, setFormDrive:f=>{ formDrive=f; },
+  getKitty:()=>kitty, setKitty:k=>{ kitty=k; },
+  simHost, spawnAI, startPlay, chooseCar:setSel,
 });
+kitCtx.packCity=()=>window.RC_CTRL.packCity();
+kitCtx.applyCity=(s,fromNet)=>window.RC_CTRL.applyCity(s,fromNet);
 prewarm(); buildGrid(); setSel(sel); setHelp(); $('loading').classList.add('hidden'); frame();
-window.RC={ get mode(){ return mode; }, startPlay, setSel, callTrain, derail, spawnOnTracks, resetAll, restoreTrain, kit:window.RC_KIT, GARAGE, POLICE_CYBER, packTrain, applyTrainSnap, resetWorld, groundY,
+window.RC={ get mode(){ return mode; }, startPlay, setSel, callTrain, derail, spawnOnTracks, resetAll, restoreTrain, kit:window.RC_KIT, GARAGE, POLICE_CYBER, POLICE_WEDGE:POLICE_CYBER, VOLT_WEDGE, packTrain, applyTrainSnap, resetWorld, groundY,
   isHost:()=>!window.RC_KIT||window.RC_KIT.isHost(), packWorld:()=>window.RC_KIT&&window.RC_KIT.packWorld(),
+  CTRL:window.RC_CTRL,
+  openCity:()=>window.RC_CTRL.openPanel(), closeCity:()=>window.RC_CTRL.closePanel(),
+  setTraffic:v=>window.RC_CTRL.setTraffic(v), setTrafficSpeed:v=>window.RC_CTRL.setTrafficSpeed(v), setTrafficCrashes:v=>window.RC_CTRL.setTrafficCrashes(v),
+  forceAiCrash:()=>window.RC_CTRL.forceAiCrash(), spawnTornado:ef=>window.RC_CTRL.spawnTornado(ef), stopTornado:()=>window.RC_CTRL.stopTornado(),
+  setSnow:on=>window.RC_CTRL.setSnow(!!on,false), setRain:on=>window.RC_CTRL.setRain(!!on,false),
+  applyDamage:(n,why)=>{ const e=me; return window.RC_CTRL.applyDamage(e,n,why); },
+  get health(){ return me&&me.hp!=null?me.hp:100; }, get totaled(){ return !!(me&&me.totaled); },
+  get incidents(){ return window.RC_CTRL.incidents; }, get tornado(){ return window.RC_CTRL.tornado; },
+  get city(){ return window.RC_CTRL.city; }, get panelOpen(){ return window.RC_CTRL.panelOpen; },
+  get form(){ return formDrive; }, get stage(){ return me?window.RC_CTRL.stageOf(me.hp):'OK'; }, hopOut:()=>window.RC_CTRL.hopOutCat(), hopIn:()=>window.RC_CTRL.hopInCar(),
+  buyWedge:()=>window.RC_CTRL.buyWedge(), get cat(){ return kitty?{x:kitty.position.x,y:kitty.position.y,z:kitty.position.z,vis:kitty.visible}:null; },
+  get snow(){ return window.RC_CTRL.snow; },
   get train(){ return {s:+train.s.toFixed(1), v:+train.v.toFixed(1), derailed:train.derailed, len:+train.len.toFixed(1), lead:train.parts[0].ent?train.parts[0].ent.G.position.toArray().map(v=>+v.toFixed(1)):train.parts[0].c.toArray().map(v=>+v.toFixed(1))}; },
   setTrain(s,v){ if(train.derailed) restoreTrain(); train.s=sMod(s); train.v=v; train.cruise=Math.max(24,v); placeTrain(); }, X:XS,
-  get cars(){ return ents.filter(e=>!e.isTrain).map(e=>({n:e.def.name, m:e.mode, me:e===me, x:+e.G.position.x.toFixed(1), y:+e.G.position.y.toFixed(2), z:+e.G.position.z.toFixed(1), crush:+e.crush.toFixed(2), hits:e.hits, wheels:e.g.userData.wheels.length})); },
+  get cars(){ return ents.filter(e=>!e.isTrain).map(e=>({n:e.def.name, m:e.mode, me:e===me, x:+e.G.position.x.toFixed(1), y:+e.G.position.y.toFixed(2), z:+e.G.position.z.toFixed(1), crush:+e.crush.toFixed(2), hits:e.hits, wheels:e.g.userData.wheels.length, hp:e.hp, id:e.id||'', responder:!!e.responder})); },
+  get trafficN(){ return ents.filter(e=>e.mode==='ai'&&!e.responder&&!e.isTrain).length; },
+  get responders(){ return ents.filter(e=>e.responder||e.mode==='city').map(e=>({id:e.id,n:e.def.name,m:e.mode})); },
   get me(){ return me?{n:me.def.name, m:me.mode, x:me.G.position.x, z:me.G.position.z, yaw:me.yaw, mph:Math.round(me.V.length()*2.237), crush:me.crush}:null; },
   setMe(x,z,yaw){ if(me){ me.G.position.x=x; me.G.position.z=z; me.yaw=yaw; me.V.set(0,0,0); } },
   get E(){ return ents; }, scene, camera, renderer, sim(sec){ for(let t=0;t<sec;t+=1/30) simStep(1/30); }, look(p,t){ camOverride=p?{p:new V3(...p), t:new V3(...t)}:null; }, get slow(){ return !!slow; }, endSlow(){ if(slow){ slow=null; $('slow').classList.add('hidden'); $('bars').classList.add('hidden'); } },
