@@ -1,6 +1,6 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play12';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play13';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -161,7 +161,7 @@ export function installRailCityControl(ctx){
       tornado: tornado ? {
         on:true, ef:tornado.ef, x:+tornado.x.toFixed(1), z:+tornado.z.toFixed(1),
         vx:+tornado.vx.toFixed(2), vz:+tornado.vz.toFixed(2),
-        chaseT:+(tornado.chaseT||0).toFixed(2),
+        heading:+(tornado.heading||0).toFixed(2),
       } : {on:false},
       incidents: incidents.map(inc=>({
         id:inc.id, x:+inc.x.toFixed(1), z:+inc.z.toFixed(1), t:+inc.t.toFixed(1),
@@ -186,7 +186,7 @@ export function installRailCityControl(ctx){
       tornado.ef = snap.tornado.ef|0;
       tornado.x = snap.tornado.x; tornado.z = snap.tornado.z;
       tornado.vx = snap.tornado.vx; tornado.vz = snap.tornado.vz;
-      if(snap.tornado.chaseT!=null) tornado.chaseT = snap.tornado.chaseT;
+      if(snap.tornado.heading!=null) tornado.heading = snap.tornado.heading;
       placeTornado();
     } else if(tornado){
       stopTornado(true);
@@ -401,14 +401,62 @@ export function installRailCityControl(ctx){
     if(!tornado || !tornado.mesh) return;
     tornado.mesh.position.set(tornado.x, 0, tornado.z);
   }
+
+  // Host spawn is a random city spot at least 80 m from every player car
+  // (the local car plus Play Together remotes). Guests get packed x/z.
+  const SPAWN_HARD_MIN = 80;
+  const SPAWN_PREF_MIN = 120;
+  const SPAWN_PREF_MAX = 250;
+  const NEAR_WARN_R = 60;
+  function playerPositions(){
+    const pts=[];
+    const seen=new Set();
+    const me=getMe && getMe();
+    if(me && me.G){ pts.push({x:me.G.position.x, z:me.G.position.z}); seen.add(me); }
+    for(const e of ents){
+      if(!e || !e.G || seen.has(e) || e.isTrain) continue;
+      if(e.net || e.pid) pts.push({x:e.G.position.x, z:e.G.position.z});
+    }
+    return pts;
+  }
+  function minDistPlayers(x,z, pts){
+    if(!pts || !pts.length) return 999;
+    let m=Infinity;
+    for(const p of pts) m=Math.min(m, Math.hypot(x-p.x, z-p.z));
+    return m;
+  }
+  function pickTornadoSpawn(){
+    const pts=playerPositions();
+    const lim=(CITY||430)-40;
+    let best={x:0, z:0, d:-1};
+    for(let i=0;i<64;i++){
+      const x=rand(-lim, lim), z=rand(-lim, lim);
+      const d=minDistPlayers(x,z,pts);
+      if(d>best.d) best={x,z,d};
+      if(d>=SPAWN_PREF_MIN && d<=SPAWN_PREF_MAX) return best;
+    }
+    for(let i=0;i<48;i++){
+      const x=rand(-lim, lim), z=rand(-lim, lim);
+      const d=minDistPlayers(x,z,pts);
+      if(d>best.d) best={x,z,d};
+      if(d>=SPAWN_HARD_MIN) return best;
+    }
+    return best;
+  }
+
   function spawnTornado(ef, fromNet, x, z){
     stopTornado(true);
     const e=clamp(ef==null?city.tornadoEf:ef,0,6);
     city.tornadoEf=e;
-    const me=getMe && getMe();
-    const px=x!=null?x:(me?me.G.position.x+6:0);
-    const pz=z!=null?z:(me?me.G.position.z+4:0);
-    tornado={ef:e, x:px, z:pz, vx:rand(-4,4), vz:rand(-4,4), mesh:makeFunnel(e), t:0, chaseT:2.8};
+    let px, pz;
+    if(x!=null && z!=null){ px=x; pz=z; }
+    else {
+      const pick=pickTornadoSpawn();
+      px=pick.x; pz=pick.z;
+    }
+    const lim=(CITY||430)-30;
+    px=clamp(px, -lim, lim); pz=clamp(pz, -lim, lim);
+    tornado={ef:e, x:px, z:pz, vx:rand(-3,3), vz:rand(-3,3), mesh:makeFunnel(e), t:0, heading:rand(0, Math.PI*2)};
     scene.add(tornado.mesh);
     placeTornado();
     const lab=EF_LABELS[e];
@@ -416,6 +464,7 @@ export function installRailCityControl(ctx){
     say(e>=5 ? 'Tornado! The car is going to FLY!' : e>=3 ? 'Tornado! Hold on for a hop!' : 'Tornado! Windy!');
     if(!fromNet) broadcast(true);
     paintPanel();
+    paintTornadoHud();
     return tornado;
   }
   function releaseCaughtCars(){
@@ -432,6 +481,7 @@ export function installRailCityControl(ctx){
     if(tornado.mesh && tornado.mesh.parent) tornado.mesh.parent.remove(tornado.mesh);
     tornado=null;
     releaseCaughtCars();
+    paintTornadoHud();
     if(!fromNet){ popup('Tornado gone<small>sky is calm</small>'); broadcast(true); }
     return true;
   }
@@ -707,27 +757,32 @@ export function installRailCityControl(ctx){
     tornado.t+=dt;
     const st=efStats(tornado.ef);
     if(hostOk()){
-      const me=getMe && getMe();
-      if(tornado.chaseT>0 && me && me.G){
-        tornado.chaseT-=dt;
-        const cdx=me.G.position.x-tornado.x, cdz=me.G.position.z-tornado.z, cd=Math.hypot(cdx,cdz)||1;
-        const sp=st.speed*1.35;
-        tornado.vx=cdx/cd*sp;
-        tornado.vz=cdz/cd*sp;
-      } else {
-        tornado.vx += rand(-8,8)*dt;
-        tornado.vz += rand(-8,8)*dt;
-        const sp=Math.hypot(tornado.vx, tornado.vz)||1;
-        const cap=st.speed;
-        if(sp>cap){ tornado.vx*=cap/sp; tornado.vz*=cap/sp; }
+      const pts=playerPositions();
+      let nx=0, nz=0, nd=0;
+      if(pts.length){
+        let best=pts[0], bd=Infinity;
+        for(const p of pts){
+          const d=Math.hypot(p.x-tornado.x, p.z-tornado.z);
+          if(d<bd){ bd=d; best=p; }
+        }
+        nd=bd||1;
+        nx=(best.x-tornado.x)/nd;
+        nz=(best.z-tornado.z)/nd;
       }
+      const t=tornado.ef/6;
+      const wander=lerp(6, 13, t);
+      const seek=lerp(0.7, 2.2, t);
+      tornado.heading=(tornado.heading||0)+rand(-1.4,1.4)*dt;
+      tornado.vx = Math.sin(tornado.heading)*wander + nx*seek;
+      tornado.vz = Math.cos(tornado.heading)*wander + nz*seek;
       tornado.x += tornado.vx*dt;
       tornado.z += tornado.vz*dt;
       const lim=CITY-30;
-      if(Math.abs(tornado.x)>lim){ tornado.vx*=-1; tornado.x=clamp(tornado.x,-lim,lim); }
-      if(Math.abs(tornado.z)>lim){ tornado.vz*=-1; tornado.z=clamp(tornado.z,-lim,lim); }
+      if(Math.abs(tornado.x)>lim){ tornado.vx*=-1; tornado.heading+=Math.PI; tornado.x=clamp(tornado.x,-lim,lim); }
+      if(Math.abs(tornado.z)>lim){ tornado.vz*=-1; tornado.heading+=Math.PI; tornado.z=clamp(tornado.z,-lim,lim); }
     }
     placeTornado();
+    paintTornadoHud();
     if(tornado.mesh){
       tornado.mesh.userData.spin=(tornado.mesh.userData.spin||0)+dt*(1.6+tornado.ef*.35);
       tornado.mesh.rotation.y=tornado.mesh.userData.spin;
@@ -1081,11 +1136,47 @@ export function installRailCityControl(ctx){
     rainPts.geometry.attributes.position.needsUpdate=true;
   }
 
+  function paintTornadoHud(){
+    const warn=$('tornWarn'), arrow=$('tornArrow');
+    if(!warn || !arrow) return;
+    const play=getMode && getMode()==='play';
+    if(!tornado || !play){
+      warn.classList.add('hidden');
+      arrow.classList.add('hidden');
+      return;
+    }
+    const me=getMe && getMe();
+    const px=me&&me.G?me.G.position.x:camera.position.x;
+    const pz=me&&me.G?me.G.position.z:camera.position.z;
+    const d=Math.hypot(tornado.x-px, tornado.z-pz);
+    warn.classList.toggle('hidden', d>NEAR_WARN_R);
+    const v=new V3(tornado.x, 18, tornado.z);
+    v.project(camera);
+    const fwd=new V3();
+    camera.getWorldDirection(fwd);
+    const ahead=(tornado.x-camera.position.x)*fwd.x+(tornado.z-camera.position.z)*fwd.z;
+    const on=ahead>6 && Math.abs(v.x)<0.92 && Math.abs(v.y)<0.86;
+    arrow.classList.toggle('hidden', on);
+    if(!on){
+      let nx=v.x, ny=v.y;
+      if(ahead<0){ nx=-nx; ny=-ny; }
+      const mag=Math.hypot(nx,ny)||1;
+      nx/=mag; ny/=mag;
+      const ang=Math.atan2(nx, ny);
+      arrow.style.left=(50+nx*42)+'%';
+      arrow.style.top=(50-ny*36)+'%';
+      arrow.style.transform='translate(-50%,-50%) rotate('+ang+'rad)';
+    }
+  }
+
   function preTick(dt){
     tickTornado(dt);
   }
   function tick(dt){
-    if(getMode && getMode()!=='play') return;
+    if(getMode && getMode()!=='play'){
+      paintTornadoHud();
+      return;
+    }
     walkCat(dt);
     if(hostOk()){
       crashT+=dt;
@@ -1103,6 +1194,7 @@ export function installRailCityControl(ctx){
       }
     }
     paintHp();
+    paintTornadoHud();
   }
 
   function buyWedge(){
@@ -1146,8 +1238,8 @@ export function installRailCityControl(ctx){
     VOLT_WEDGE, POLICE_WEDGE,
     openPanel, closePanel, togglePanel, paintPanel,
     setTraffic, setTrafficSpeed, setTrafficCrashes, setSnow, setRain,
-    spawnTornado, stopTornado, preTick, efStats, GRAV,
-    get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,on:true,chaseT:tornado.chaseT||0}:null; },
+    spawnTornado, stopTornado, preTick, efStats, GRAV, pickTornadoSpawn,
+    get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,y:tornado.mesh?tornado.mesh.position.y:0,on:true}:null; },
     get incidents(){ return incidents.map(i=>({id:i.id,x:i.x,z:i.z,t:i.t,fire:i.fire,player:i.player,phase:i.phase,tow:!!i.responders.find(e=>e.id==='tow'), police:!!i.responders.find(e=>e.id==='police'), amb:!!i.responders.find(e=>e.id==='ambulance'), firetruck:!!i.responders.find(e=>e.id==='fire')})); },
     onAiCrash, forceAiCrash, startIncident,
     applyDamage, damageFromWreck, repairCar, totalCar, hopOutCat, hopInCar, walkCat,
