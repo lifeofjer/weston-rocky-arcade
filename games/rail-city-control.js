@@ -1,6 +1,6 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play15';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play16';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -28,7 +28,7 @@ export function installRailCityControl(ctx){
     getKitty, setKitty, simHost,
     groundY, landY, roofAt, pushOut, dust, thump, crashSnd, nudgeShake,
     boom, shard, boomSnd, getTrain, derailTrain,
-    RZ, getPid,
+    RZ, getPid, snapSnd, sparks,
   } = ctx;
   const V3 = THREE.Vector3;
 
@@ -187,6 +187,7 @@ export function installRailCityControl(ctx){
         near:!!tankerShot.near,
       } : null,
       cityCat: packCityCat(),
+      traps: packTraps(),
     };
   }
 
@@ -215,6 +216,7 @@ export function installRailCityControl(ctx){
       explodeTankerAt(snap.tankerBoom.x, snap.tankerBoom.z, true);
     }
     if(snap.cityCat) applyCityCatSnap(snap.cityCat);
+    if(snap.traps) applyTrapsSnap(snap.traps);
     paintPanel();
   }
 
@@ -1492,6 +1494,267 @@ export function installRailCityControl(ctx){
     }
   }
 
+  const TRAP_R = 3.8;
+  const TRAP_STUCK = 1.8;
+  const TRAP_REARM = 20;
+  const TRAP_IMMUNE = 2.4;
+  const TRAP_DMG = 6;
+  const TRAP_HP_FLOOR = 12;
+  const TRAP_SPOTS = [
+    [180,-180],[ -180,-180],[180,180],[-180,180],
+    [300,-120],[-300,-120],[300,120],[-300,120],
+    [120,-300],[-120,300],
+  ];
+  const traps = [];
+
+  function makeGrayMouse(){
+    const g=new THREE.Group();
+    const fur=new THREE.MeshStandardMaterial({color:0x9aa0a8, roughness:.9});
+    const pink=new THREE.MeshStandardMaterial({color:0xff9ab0, roughness:.7});
+    const eye=new THREE.MeshBasicMaterial({color:0x222});
+    const body=new THREE.Mesh(new THREE.SphereGeometry(.16,8,6), fur);
+    body.scale.set(1.15,.85,1.4); body.position.y=.16; g.add(body);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6), fur);
+    head.position.set(0,.22,.18); g.add(head);
+    for(const s of [-1,1]){
+      const ear=new THREE.Mesh(new THREE.CircleGeometry(.07,8), pink);
+      ear.position.set(s*.08,.32,.16); ear.rotation.y=s*.4; g.add(ear);
+      const e=new THREE.Mesh(new THREE.SphereGeometry(.025,6,4), eye);
+      e.position.set(s*.05,.24,.28); g.add(e);
+    }
+    const tail=new THREE.Mesh(new THREE.CylinderGeometry(.018,.01,.28,5), fur);
+    tail.position.set(0,.14,-.28); tail.rotation.x=1.05; g.add(tail);
+    return g;
+  }
+  function makeTrapMesh(){
+    const g=new THREE.Group();
+    const wood=new THREE.MeshStandardMaterial({color:0xc48a3a, roughness:.86});
+    const dark=new THREE.MeshStandardMaterial({color:0x6b4018, roughness:.8});
+    const metal=new THREE.MeshStandardMaterial({color:0xc5ced6, metalness:.72, roughness:.32});
+    const cheese=new THREE.MeshStandardMaterial({color:0xffd21e, roughness:.55});
+    const base=new THREE.Mesh(new THREE.BoxGeometry(3.8,.22,2.5), wood);
+    base.position.y=.12; base.castShadow=true; base.receiveShadow=true; g.add(base);
+    const lip=new THREE.Mesh(new THREE.BoxGeometry(3.85,.08,2.55), dark);
+    lip.position.y=.02; g.add(lip);
+    const ch=new THREE.Mesh(new THREE.ConeGeometry(.4,.58,4), cheese);
+    ch.rotation.set(0, .5, Math.PI/2); ch.position.set(1.05,.4,0); g.add(ch);
+    const barG=new THREE.Group();
+    barG.position.set(-1.62,.22,0);
+    const bar=new THREE.Mesh(new THREE.BoxGeometry(3.35,.12,2.2), metal);
+    bar.position.set(1.68,0,0); bar.castShadow=true; barG.add(bar);
+    const bite=new THREE.Mesh(new THREE.BoxGeometry(.16,.18,2.22), metal);
+    bite.position.set(3.28,.02,0); barG.add(bite);
+    barG.rotation.z=-1.22;
+    g.add(barG);
+    const coil=new THREE.Mesh(new THREE.TorusGeometry(.24,.07,6,10), metal);
+    coil.position.set(-1.5,.34,.78); coil.rotation.y=Math.PI/2; g.add(coil);
+    const mouse=makeGrayMouse();
+    mouse.position.set(1.55,.02,1.15); mouse.rotation.y=-0.5; g.add(mouse);
+    g.userData={bar:barG, cheese:ch, mouse};
+    return g;
+  }
+  function poseTrap(t){
+    if(!t || !t.mesh) return;
+    const u=t.mesh.userData;
+    const open=-1.22, shut=0.04;
+    let k=t.sprung?1:0;
+    if(t.sprung && t.snapT>0){
+      const p=1-t.snapT/0.22;
+      k=Math.min(1.12, p*1.18) + Math.sin(p*Math.PI)*0.08*(1-p);
+    }
+    if(u.bar) u.bar.rotation.z=open+(shut-open)*clamp(k,0,1.12);
+    if(u.mouse) u.mouse.visible=!t.sprung;
+    if(u.cheese) u.cheese.visible=!t.sprung;
+  }
+  function spawnTraps(){
+    if(traps.length) return traps;
+    const TRACK=RZ!=null?RZ:30;
+    for(let i=0;i<TRAP_SPOTS.length;i++){
+      let x=TRAP_SPOTS[i][0], z=TRAP_SPOTS[i][1];
+      if(Math.abs(z-TRACK)<18) z += Math.sign(z-TRACK||1)*24;
+      if(Math.hypot(x+3.3, z+45)<50) continue;
+      const mesh=makeTrapMesh();
+      const yaw=(i%2)?Math.PI/2:0;
+      mesh.position.set(x,0,z);
+      mesh.rotation.y=yaw;
+      scene.add(mesh);
+      const t={id:i, x, z, yaw, sprung:false, snapT:0, rearmT:0, mesh};
+      poseTrap(t);
+      traps.push(t);
+    }
+    return traps;
+  }
+  function packTraps(){
+    return traps.map(t=>({
+      id:t.id, x:+t.x.toFixed(1), z:+t.z.toFixed(1), yaw:+(t.yaw||0).toFixed(2),
+      sprung:!!t.sprung, rearmT:+(t.rearmT||0).toFixed(2),
+    }));
+  }
+  function applyTrapsSnap(list){
+    if(!list || !list.length) return;
+    spawnTraps();
+    for(const s of list){
+      const t=traps.find(q=>q.id===(s.id|0)) || traps[s.id|0];
+      if(!t) continue;
+      const was=!!t.sprung;
+      t.x=s.x; t.z=s.z; t.yaw=s.yaw||0;
+      t.sprung=!!s.sprung; t.rearmT=s.rearmT||0;
+      t.mesh.position.set(t.x,0,t.z);
+      t.mesh.rotation.y=t.yaw;
+      if(t.sprung && !was) t.snapT=0.22;
+      poseTrap(t);
+    }
+  }
+  function trapBurst(t){
+    const p=new V3(t.x, 1.1, t.z);
+    if(typeof sparks==='function') sparks(p, 14, new V3(0,1,0));
+    else if(SPARK && SPARK.add){
+      for(let i=0;i<16;i++){
+        SPARK.add(p.clone().add(new V3(rand(-.6,.6),.2,rand(-.6,.6))),
+          new V3(rand(-5,5),rand(3,9),rand(-5,5)),
+          pick([0xffe060,0xfff2a0,0xffffff,0xffc000]), rand(.3,.7), rand(.9,1.6), 18, 0);
+      }
+    }
+    if(typeof nudgeShake==='function') nudgeShake(0.28);
+    if(typeof snapSnd==='function') snapSnd();
+    else if(typeof thump==='function') thump(12);
+  }
+  function trapBump(e){
+    if(!e) return 0;
+    ensureHp(e);
+    const amt=Math.min(TRAP_DMG, Math.max(0, e.hp-TRAP_HP_FLOOR));
+    if(amt<=0) return e.hp;
+    e.hp=e.hp-amt;
+    smashLook(e, e.hp);
+    paintHp();
+    return e.hp;
+  }
+  function springTrap(t, car, fromNet){
+    if(!t || t.sprung) return false;
+    t.sprung=true; t.snapT=0.22; t.rearmT=TRAP_REARM;
+    poseTrap(t);
+    trapBurst(t);
+    if(!fromNet){
+      popup('SNAP!<small>cartoon mouse trap</small>');
+      say('SNAP! The giant mouse trap got the car! Mash gas!');
+    }
+    if(car && car.G && !car.isTrain){
+      car.trapStuck=TRAP_STUCK;
+      car.trapId=t.id;
+      if(car.V) car.V.set(0,0,0);
+      car.fwd=0;
+      trapBump(car);
+    }
+    if(!fromNet) broadcast(true);
+    return true;
+  }
+  function freeTrapCar(e){
+    if(!e) return;
+    e.trapStuck=0; e.trapId=-1; e.trapImmune=TRAP_IMMUNE;
+    if(e.g) e.g.rotation.z=0;
+    if(e.G) e.G.position.y=e.com||1;
+    e.vy=5.2; e.air=true;
+    popup('BREAK FREE!<small>mash gas next time to pop out faster</small>');
+    say('Break free! The trap let go!');
+    if(typeof thump==='function') thump(6);
+  }
+  function trapDrive(e, dt){
+    if(!e || !(e.trapStuck>0)) return false;
+    const gas=keys && (keys.ArrowUp || keys.KeyW);
+    e.trapStuck -= dt * (gas ? 1.75 : 1);
+    if(e.V) e.V.set(0,0,0);
+    e.fwd=0; e.thr=gas?1:0;
+    const P=e.G && e.G.position;
+    if(P) P.y=(e.com||1)+Math.abs(Math.sin(e.trapStuck*26))*0.18;
+    if(e.g) e.g.rotation.z=Math.sin(e.trapStuck*20)*0.1;
+    const wheels=e.g && e.g.userData && e.g.userData.wheels;
+    if(wheels) for(const w of wheels){ if(w.userData && w.userData.spin) w.userData.spin.rotation.x += 22*dt; }
+    if(e.trapStuck<=0) freeTrapCar(e);
+    return true;
+  }
+  function isPlayerCar(e){
+    if(!e || !e.G || e.isTrain || e.mode!=='drive') return false;
+    const me=getMe && getMe();
+    if(e===me) return getForm()==='car';
+    return !!e.net;
+  }
+  function tickTraps(dt){
+    spawnTraps();
+    for(const t of traps){
+      if(t.snapT>0){ t.snapT=Math.max(0, t.snapT-dt); poseTrap(t); }
+      if(t.sprung && hostOk()){
+        t.rearmT=(t.rearmT||0)-dt;
+        if(t.rearmT<=0){
+          t.sprung=false; t.rearmT=0; t.snapT=0;
+          poseTrap(t);
+          broadcast(true);
+        }
+      }
+    }
+    for(const e of ents){
+      if(e && e.trapImmune>0) e.trapImmune-=dt;
+    }
+    if(!hostOk() && getMode && getMode()==='play'){
+      const me=getMe && getMe();
+      if(isPlayerCar(me) && !(me.trapStuck>0) && !(me.trapImmune>0) && !(me.tornadoCaught)){
+        const hit=traps.find(t=>!t.sprung && Math.hypot(me.G.position.x-t.x, me.G.position.z-t.z)<=TRAP_R);
+        if(hit){
+          springTrap(hit, me, false);
+          if(typeof sendEvent==='function' && netOn && netOn()) sendEvent({kind:'trap', id:hit.id, pid:pidNow()});
+        }
+      }
+      return;
+    }
+    if(!(getMode && getMode()==='play')) return;
+    for(const e of ents){
+      if(!isPlayerCar(e) || e.trapStuck>0 || e.trapImmune>0 || e.tornadoCaught) continue;
+      const P=e.G.position;
+      for(const t of traps){
+        if(t.sprung) continue;
+        if(Math.hypot(P.x-t.x, P.z-t.z)<=TRAP_R){
+          springTrap(t, e, false);
+          break;
+        }
+      }
+    }
+  }
+  function trapOp(id, from){
+    spawnTraps();
+    const t=traps.find(q=>q.id===(id|0));
+    if(!t) return false;
+    const car=findCarByPid(from) || (getMe && getMe());
+    return springTrap(t, car, false);
+  }
+  function trapsState(){
+    spawnTraps();
+    return traps.map(t=>({
+      id:t.id, x:t.x, z:t.z, yaw:t.yaw, sprung:!!t.sprung, rearmT:t.rearmT||0, armed:!t.sprung,
+    }));
+  }
+  function armTrap(id){
+    spawnTraps();
+    const t=id==null?traps[0]:traps.find(q=>q.id===(id|0))||traps[id|0];
+    if(!t) return null;
+    t.sprung=false; t.rearmT=0; t.snapT=0;
+    poseTrap(t);
+    return trapsState().find(q=>q.id===t.id);
+  }
+  function setTrap(id, x, z){
+    spawnTraps();
+    const t=id==null?traps[0]:traps.find(q=>q.id===(id|0))||traps[id|0]||traps[0];
+    if(!t) return null;
+    t.x=+x; t.z=+z; t.sprung=false; t.rearmT=0; t.snapT=0;
+    t.mesh.position.set(t.x,0,t.z);
+    poseTrap(t);
+    return trapsState().find(q=>q.id===t.id);
+  }
+  function triggerTrap(id){
+    spawnTraps();
+    const t=id==null?traps[0]:traps.find(q=>q.id===(id|0))||traps[id|0]||traps[0];
+    const me=getMe && getMe();
+    return springTrap(t, me, false);
+  }
+
   function spawnDebris(){
     if(debris.length) return;
     const canMat=new THREE.MeshStandardMaterial({color:0x4a8f3a, metalness:.35, roughness:.55});
@@ -1843,6 +2106,7 @@ export function installRailCityControl(ctx){
   function preTick(dt){
     tickTornado(dt);
     tickCityCat(dt);
+    tickTraps(dt);
     integrateTanker(dt);
   }
   function tick(dt){
@@ -1905,6 +2169,7 @@ export function installRailCityControl(ctx){
   }
 
   spawnDebris();
+  spawnTraps();
   ensureCityCat();
   if(city.snow) setSnow(true, true);
   if(city.rain) setRain(true, true);
@@ -1919,6 +2184,9 @@ export function installRailCityControl(ctx){
     throwTanker, tankerState, resetTanker, explodeTankerAt, BLAST_R,
     pickUpCat, dropCat, toggleCityCat, setCityCat, cityCatState, cityCatOp,
     get cityCat(){ return cityCatState(); },
+    trapDrive, trapsState, armTrap, setTrap, triggerTrap, trapOp,
+    get traps(){ return trapsState(); },
+    TRAP_STUCK, TRAP_REARM, TRAP_DMG, TRAP_HP_FLOOR, TRAP_R,
     get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,y:tornado.mesh?tornado.mesh.position.y:0,on:true}:null; },
     get incidents(){ return incidents.map(i=>({id:i.id,x:i.x,z:i.z,t:i.t,fire:i.fire,player:i.player,phase:i.phase,tow:!!i.responders.find(e=>e.id==='tow'), police:!!i.responders.find(e=>e.id==='police'), amb:!!i.responders.find(e=>e.id==='ambulance'), firetruck:!!i.responders.find(e=>e.id==='fire')})); },
     onAiCrash, forceAiCrash, startIncident,
