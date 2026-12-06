@@ -68,9 +68,10 @@ function check(cond, msg) {
   const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play12/.test(html), 'City Control module + play12');
-  check(/rail-city-3d\.html\?v=play12/.test(idx), 'index card cache play12');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play13/.test(html), 'City Control module + play13');
+  check(/rail-city-3d\.html\?v=play13/.test(idx), 'index card cache play13');
   check(/tornadoCaught/.test(html) && /preTick/.test(ctrl) && /GRAV/.test(ctrl) && /launchCar/.test(ctrl), 'ballistic tornado skip ground clamp via preTick');
+  check(/TORNADO NEARBY/.test(html) && /pickTornadoSpawn/.test(ctrl), 'far random spawn + nearby warning HUD');
   check(/police Volt Wedge/.test(idx), 'index card says Volt Wedge not Cybertruck');
   check(/packCity/.test(kit) && /kind === 'city'/.test(kit), 'shared world packs city settings');
 }
@@ -87,7 +88,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play12', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play13', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -282,6 +283,60 @@ function collectPageErrs(pageErrs, prefix) {
   check(torn.end && torn.end.y >= torn.gy - 0.05, `car not below ground y=${torn.end && torn.end.y.toFixed(2)} gy=${torn.gy.toFixed(2)} ly=${torn.ly.toFixed(2)}`);
   check(torn.hp < torn.startHp, `impact damage hp ${torn.hp} from ${torn.startHp} landed=${torn.landed}`);
 
+  const far = await page.evaluate(() => {
+    const R = window.RC;
+    if (R.endSlow) R.endSlow();
+    const CITY = 433;
+    const seeds = [];
+    for (let i = 0; i < 24; i++) {
+      R.buyWedge();
+      if (R.endSlow) R.endSlow();
+      R.setMe(0, -40, 0);
+      R.sim(0.03);
+      const me = R.me;
+      R.spawnTornado(2);
+      const t = R.tornado;
+      const d = t && me ? Math.hypot(t.x - me.x, t.z - me.z) : 0;
+      seeds.push({
+        d,
+        x: t && t.x,
+        z: t && t.z,
+        y: t && t.y,
+        inBound: t && Math.abs(t.x) <= CITY && Math.abs(t.z) <= CITY,
+        far: d >= 80,
+      });
+      R.stopTornado();
+    }
+    R.buyWedge();
+    R.setMe(0, 0, 0);
+    R.spawnTornado(1);
+    R.sim(0.08);
+    const farEl = document.getElementById('tornWarn');
+    const farHidden = !farEl || farEl.classList.contains('hidden');
+    R.stopTornado();
+    R.spawnTornado(1, 12, 4);
+    R.sim(0.08);
+    const nearEl = document.getElementById('tornWarn');
+    const nearShown = nearEl && !nearEl.classList.contains('hidden');
+    const nearText = nearEl ? nearEl.textContent : '';
+    R.stopTornado();
+    return {
+      seeds,
+      minD: Math.min(...seeds.map(s => s.d)),
+      allFar: seeds.every(s => s.far),
+      allBound: seeds.every(s => s.inBound),
+      allGround: seeds.every(s => s.y === 0 || s.y == null),
+      farHidden,
+      nearShown,
+      nearText,
+    };
+  });
+  check(far.seeds.length === 24 && far.allFar, `random spawn ≥80 m from player minD=${far.minD.toFixed(1)}`);
+  check(far.allBound, 'random spawn stays inside world bounds');
+  check(far.allGround, 'random spawn sits on the ground');
+  check(far.farHidden && far.nearShown && /TORNADO NEARBY/i.test(far.nearText),
+    `nearby warning farHidden=${far.farHidden} nearShown=${far.nearShown}`);
+
   const snow = await page.evaluate(() => {
     const R = window.RC;
     R.setSnow(true);
@@ -333,7 +388,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play12', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play13', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
