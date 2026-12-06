@@ -1,6 +1,6 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play14';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play15';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -28,6 +28,7 @@ export function installRailCityControl(ctx){
     getKitty, setKitty, simHost,
     groundY, landY, roofAt, pushOut, dust, thump, crashSnd, nudgeShake,
     boom, shard, boomSnd, getTrain, derailTrain,
+    RZ, getPid,
   } = ctx;
   const V3 = THREE.Vector3;
 
@@ -185,6 +186,7 @@ export function installRailCityControl(ctx){
         seed:tankerShot.seed|0,
         near:!!tankerShot.near,
       } : null,
+      cityCat: packCityCat(),
     };
   }
 
@@ -212,6 +214,7 @@ export function installRailCityControl(ctx){
       lastTankerBoomSeq = snap.tankerBoom.seq|0;
       explodeTankerAt(snap.tankerBoom.x, snap.tankerBoom.z, true);
     }
+    if(snap.cityCat) applyCityCatSnap(snap.cityCat);
     paintPanel();
   }
 
@@ -1036,6 +1039,459 @@ export function installRailCityControl(ctx){
     tankerShot=null;
   }
 
+  const CAT_MARK_R = 80;
+  const CAT_PICK_R = 4;
+  const CAT_SAVE_R = 60;
+  const TRACK_Z = RZ!=null ? RZ : 30;
+  let cityCat = null;
+
+  function pidNow(){
+    if(typeof getPid==='function') return getPid() || 'local';
+    return 'local';
+  }
+  function findCarByPid(pid){
+    const me=getMe && getMe();
+    if(!pid || pid==='local') return me || null;
+    if(me && (me.pid===pid || pidNow()===pid)) return me;
+    return ents.find(e=>e && e.pid===pid) || me || null;
+  }
+  function makeDizzyStars(){
+    const g=new THREE.Group();
+    const m=new THREE.MeshBasicMaterial({color:0xffe14a, depthWrite:false});
+    const stars=[];
+    for(let i=0;i<6;i++){
+      const s=new THREE.Mesh(new THREE.ConeGeometry(.09,.2,5), m);
+      s.rotation.x=Math.PI;
+      g.add(s); stars.push(s);
+    }
+    g.userData={stars};
+    g.visible=false;
+    return g;
+  }
+  function ensureCityCat(){
+    if(cityCat && cityCat.mesh) return cityCat;
+    const mesh=makeCat(THREE);
+    mesh.scale.setScalar(1.7);
+    scene.add(mesh);
+    const stars=makeDizzyStars();
+    mesh.add(stars);
+    cityCat={
+      mesh, stars,
+      x:240, y:0, z:200, yaw:0,
+      vx:0, vy:0, vz:0,
+      phase:'sit', sitT:2.4, heading:rand(0, Math.PI*2),
+      carried:false, carrier:'',
+      seed:0, dizzyT:0, spin:0, pitch:0, roll:0, ef:0, t:0,
+      pickupX:0, pickupZ:0, saved:false,
+      tossed:false,
+    };
+    mesh.position.set(cityCat.x, 0, cityCat.z);
+    mesh.rotation.y=cityCat.yaw;
+    mesh.visible=true;
+    return cityCat;
+  }
+  function syncCatMeshFromState(){
+    const cc=ensureCityCat();
+    if(cc.carried) return;
+    cc.mesh.position.set(cc.x, cc.y, cc.z);
+    cc.mesh.rotation.set(cc.pitch||0, cc.yaw||0, cc.roll||0);
+  }
+  function packCityCat(){
+    const cc=ensureCityCat();
+    return {
+      x:+cc.x.toFixed(2), y:+cc.y.toFixed(2), z:+cc.z.toFixed(2),
+      yaw:+(cc.yaw||0).toFixed(3),
+      phase:cc.phase||'sit',
+      carried:!!cc.carried, carrier:cc.carrier||'',
+      vx:+(cc.vx||0).toFixed(2), vy:+(cc.vy||0).toFixed(2), vz:+(cc.vz||0).toFixed(2),
+      seed:cc.seed|0, dizzyT:+(cc.dizzyT||0).toFixed(2),
+      pitch:+(cc.pitch||0).toFixed(3), roll:+(cc.roll||0).toFixed(3),
+    };
+  }
+  function applyCityCatSnap(s){
+    const cc=ensureCityCat();
+    if(!s) return;
+    cc.phase=s.phase||cc.phase;
+    cc.carrier=s.carrier||'';
+    cc.seed=s.seed|0;
+    cc.dizzyT=s.dizzyT||0;
+    cc.vx=s.vx||0; cc.vy=s.vy||0; cc.vz=s.vz||0;
+    cc.pitch=s.pitch||0; cc.roll=s.roll||0;
+    cc.yaw=s.yaw||0;
+    if(s.carried){
+      if(!cc.carried) attachCityCat(findCarByPid(s.carrier), true);
+    } else {
+      if(cc.carried) detachCityCat(true);
+      cc.x=s.x; cc.y=s.y; cc.z=s.z;
+      syncCatMeshFromState();
+    }
+    cc.stars.visible = (cc.dizzyT||0)>0 && !cc.carried;
+  }
+  function attachCityCat(car, fromNet){
+    const cc=ensureCityCat();
+    if(!car || !car.G) return false;
+    if(cc.mesh.parent) cc.mesh.parent.remove(cc.mesh);
+    car.G.add(cc.mesh);
+    cc.mesh.position.set(0.45, 0.55, 0.18);
+    cc.mesh.rotation.set(0, 0.25, 0);
+    cc.mesh.scale.setScalar(1.35);
+    cc.carried=true;
+    cc.carrier=car.pid || pidNow();
+    cc.phase='carried';
+    cc.vx=0; cc.vy=0; cc.vz=0;
+    cc.pitch=0; cc.roll=0;
+    cc.stars.visible=false;
+    cc.x=car.G.position.x; cc.y=car.G.position.y; cc.z=car.G.position.z;
+    if(!fromNet){
+      cc.pickupX=car.G.position.x;
+      cc.pickupZ=car.G.position.z;
+      cc.saved=false;
+      popup('CAT ON BOARD!<small>drive drive · P lets the kitty out</small>');
+      say('Kitty in the car! Soft and safe!');
+    }
+    paintCatHud();
+    return true;
+  }
+  function safeDropSpot(car){
+    const yaw=car&&car.yaw||0;
+    const P=car&&car.G?car.G.position:{x:0,z:0};
+    let x=P.x+Math.cos(yaw)*3.4;
+    let z=P.z-Math.sin(yaw)*3.4;
+    if(Math.abs(z-TRACK_Z)<10) z = TRACK_Z + (z>=TRACK_Z?14:-14);
+    const lim=(CITY||430)-24;
+    x=clamp(x,-lim,lim); z=clamp(z,-lim,lim);
+    if(typeof pushOut==='function'){
+      const po=pushOut(x,z,0.5);
+      x+=po.dx; z+=po.dz;
+    }
+    return {x,z};
+  }
+  function detachCityCat(fromNet){
+    const cc=ensureCityCat();
+    const car=findCarByPid(cc.carrier);
+    const spot=safeDropSpot(car);
+    if(cc.mesh.parent) cc.mesh.parent.remove(cc.mesh);
+    scene.add(cc.mesh);
+    cc.mesh.scale.setScalar(1.7);
+    cc.carried=false;
+    cc.carrier='';
+    cc.phase='sit';
+    cc.sitT=1.6;
+    cc.x=spot.x; cc.y=0; cc.z=spot.z;
+    cc.yaw=car&&car.yaw||cc.yaw;
+    cc.pitch=0; cc.roll=0; cc.vy=0;
+    syncCatMeshFromState();
+    if(!fromNet){
+      popup('KITTY OUT!<small>somewhere safe</small>');
+      say('Kitty out. Soft paws on the ground!');
+    }
+    return true;
+  }
+  function doPick(pid){
+    const cc=ensureCityCat();
+    if(cc.carried) return false;
+    if(cc.phase==='capture' || cc.phase==='flight') return false;
+    const car=findCarByPid(pid);
+    if(!car || !car.G) return false;
+    if(getForm()!=='car' || (car.mode && car.mode!=='drive')) return false;
+    const d=Math.hypot(cc.x-car.G.position.x, cc.z-car.G.position.z);
+    if(d>CAT_PICK_R+0.6) return false;
+    attachCityCat(car, false);
+    broadcast(true);
+    return true;
+  }
+  function doDrop(pid){
+    const cc=ensureCityCat();
+    if(!cc.carried) return false;
+    if(pid && cc.carrier && cc.carrier!==pid && cc.carrier!=='local' && pid!=='local') return false;
+    detachCityCat(false);
+    broadcast(true);
+    return true;
+  }
+  function pickUpCat(){
+    if(!hostOk()){
+      if(typeof sendEvent==='function' && netOn && netOn()) sendEvent({kind:'cityCat', op:'pick', pid:pidNow()});
+      return true;
+    }
+    return doPick(pidNow());
+  }
+  function dropCat(){
+    if(!hostOk()){
+      if(typeof sendEvent==='function' && netOn && netOn()) sendEvent({kind:'cityCat', op:'drop', pid:pidNow()});
+      return true;
+    }
+    return doDrop(pidNow());
+  }
+  function toggleCityCat(){
+    const cc=ensureCityCat();
+    if(cc.carried) return dropCat();
+    return pickUpCat();
+  }
+  function cityCatOp(op, from){
+    if(op==='pick') return doPick(from||pidNow());
+    if(op==='drop') return doDrop(from||pidNow());
+    return false;
+  }
+  function setCityCat(x,z){
+    const cc=ensureCityCat();
+    if(cc.carried) detachCityCat(true);
+    cc.phase='sit'; cc.sitT=1.2; cc.dizzyT=0;
+    cc.vx=0; cc.vy=0; cc.vz=0; cc.pitch=0; cc.roll=0;
+    cc.x=+x; cc.y=0; cc.z=+z;
+    cc.stars.visible=false;
+    cc.tossed=false; cc.saved=false;
+    syncCatMeshFromState();
+    return cityCatState();
+  }
+  function cityCatState(){
+    const cc=ensureCityCat();
+    if(cc.carried){
+      const car=findCarByPid(cc.carrier);
+      if(car && car.G){
+        cc.x=car.G.position.x; cc.y=car.G.position.y; cc.z=car.G.position.z;
+      }
+    }
+    const qx=cc.mesh.rotation.x, qz=cc.mesh.rotation.z;
+    return {
+      x:cc.x, y:cc.y, z:cc.z, yaw:cc.yaw,
+      carried:!!cc.carried, phase:cc.phase, vy:cc.vy||0,
+      vis:!!(cc.mesh && cc.mesh.visible),
+      upright: Math.abs(qx)<0.25 && Math.abs(qz)<0.25,
+      dizzy: (cc.dizzyT||0)>0,
+      saved:!!cc.saved,
+    };
+  }
+
+  function launchCityCat(){
+    const cc=ensureCityCat();
+    const st=efStats(cc.ef|0);
+    const tx=tornado?tornado.x:cc.x, tz=tornado?tornado.z:cc.z;
+    const dx=cc.x-tx, dz=cc.z-tz, d=Math.hypot(dx,dz);
+    const nx=d<0.15?1:dx/d, nz=d<0.15?0:dz/d;
+    const mul= (cc.ef|0)===0 ? 0.4 : 1;
+    cc.vx = ((-nz)*st.launchTan + nx*st.launchOut)*mul;
+    cc.vz = ((nx)*st.launchTan + nz*st.launchOut)*mul;
+    cc.vy = st.launchUp*mul;
+    cc.phase='flight';
+    cc.spin=st.spin;
+    cc.seed=((Math.random()*1e9)|0);
+    cc.tossed=true;
+    popup('KITTY GOT TOSSED!<small>lands on its feet · no ouch</small>');
+    say('Kitty went WHOOSH! Soft landing. No ouch!');
+  }
+  function landCityCatFeet(){
+    const cc=ensureCityCat();
+    const gy=typeof groundY==='function'?groundY(cc.x,cc.z):0;
+    cc.y=gy;
+    cc.vy=0; cc.vx=0; cc.vz=0;
+    cc.pitch=0; cc.roll=0;
+    cc.phase='dizzy';
+    cc.dizzyT=2.6;
+    cc.stars.visible=true;
+    syncCatMeshFromState();
+  }
+  function integrateCityCatFlight(dt){
+    const cc=ensureCityCat();
+    if(!hostOk()) return;
+    cc.x += (cc.vx||0)*dt;
+    cc.z += (cc.vz||0)*dt;
+    cc.y += (cc.vy||0)*dt;
+    cc.vy = (cc.vy||0) - GRAV*dt;
+    cc.yaw += (cc.spin||0)*dt;
+    cc.pitch = (cc.pitch||0)+(cc.spin||0)*dt*0.4;
+    cc.roll = (cc.roll||0)+(cc.spin||0)*dt*0.28;
+    const lim=(CITY||430)-18;
+    cc.x=clamp(cc.x,-lim,lim); cc.z=clamp(cc.z,-lim,lim);
+    const gy=typeof groundY==='function'?groundY(cc.x,cc.z):0;
+    if(cc.y<gy) cc.y=gy;
+    if((cc.vy||0)<=0 && cc.y<=gy+0.12){
+      landCityCatFeet();
+    } else {
+      syncCatMeshFromState();
+    }
+  }
+  function integrateCityCatCapture(dt, st){
+    const cc=ensureCityCat();
+    if(!hostOk()) return;
+    if(!tornado){ launchCityCat(); return; }
+    const dx=cc.x-tornado.x, dz=cc.z-tornado.z, d=Math.hypot(dx,dz);
+    const nx=d<0.15?0:dx/d, nz=d<0.15?0:dz/d;
+    const fall=clamp(1-d/(st.r+8),0,1);
+    const pull=st.pull*(0.4+0.6*clamp(d/(st.r+8),0,1));
+    const swirl=st.throw*(0.3+0.7*fall);
+    cc.vx = -nx*pull + (-nz)*swirl;
+    cc.vz = -nz*pull + (nx)*swirl;
+    cc.vy = st.rise / Math.max(0.35, st.capture);
+    cc.x += cc.vx*dt;
+    cc.z += cc.vz*dt;
+    cc.y += cc.vy*dt;
+    cc.yaw += st.spin*dt;
+    cc.pitch=(cc.pitch||0)+st.spin*dt*0.42;
+    cc.roll=(cc.roll||0)+st.spin*dt*0.28;
+    cc.t=(cc.t||0)+dt;
+    const gy=typeof groundY==='function'?groundY(cc.x,cc.z):0;
+    if(cc.y<gy) cc.y=gy;
+    syncCatMeshFromState();
+    if(cc.t>=st.capture) launchCityCat();
+  }
+  function wanderCityCat(dt){
+    const cc=ensureCityCat();
+    if(!hostOk() || cc.carried) return;
+    if(cc.phase==='dizzy'){
+      cc.dizzyT=(cc.dizzyT||0)-dt;
+      if(cc.stars && cc.stars.userData.stars){
+        const t=performance.now()/400;
+        cc.stars.userData.stars.forEach((s,i)=>{
+          const a=t*2.2+i*(Math.PI*2/6);
+          s.position.set(Math.cos(a)*0.42, 0.85+Math.sin(t*5+i)*0.06, Math.sin(a)*0.42);
+          s.rotation.y=a;
+        });
+      }
+      if(cc.dizzyT<=0){
+        cc.dizzyT=0; cc.stars.visible=false; cc.phase='sit'; cc.sitT=1.4;
+      }
+      const u=cc.mesh.userData;
+      if(u && u.head) u.head.rotation.z=Math.sin(performance.now()/120)*0.25;
+      return;
+    }
+    if(cc.phase!=='sit' && cc.phase!=='walk') return;
+    const lim=(CITY||430)-40;
+    if(cc.phase==='sit'){
+      cc.sitT=(cc.sitT||0)-dt;
+      const u=cc.mesh.userData;
+      if(u && u.tail) u.tail.rotation.y=Math.sin(performance.now()/280)*0.4;
+      if(cc.sitT<=0){ cc.phase='walk'; cc.heading=rand(0,Math.PI*2); cc.sitT=rand(3.5,7); }
+      return;
+    }
+    cc.heading += rand(-1.1,1.1)*dt;
+    if(Math.abs(cc.z-TRACK_Z)<12) cc.heading += Math.sign(cc.z-TRACK_Z||1)*1.6*dt;
+    const sp=2.15;
+    cc.x += Math.sin(cc.heading)*sp*dt;
+    cc.z += Math.cos(cc.heading)*sp*dt;
+    if(Math.abs(cc.x)>lim){ cc.x=clamp(cc.x,-lim,lim); cc.heading+=Math.PI; }
+    if(Math.abs(cc.z)>lim){ cc.z=clamp(cc.z,-lim,lim); cc.heading+=Math.PI; }
+    cc.yaw += Math.atan2(Math.sin(cc.heading-cc.yaw), Math.cos(cc.heading-cc.yaw))*Math.min(1,dt*4);
+    cc.y=typeof groundY==='function'?groundY(cc.x,cc.z):0;
+    cc.sitT=(cc.sitT||0)-dt;
+    if(cc.sitT<=0){ cc.phase='sit'; cc.sitT=rand(1.8,4.2); }
+    const u=cc.mesh.userData;
+    if(u && u.legs){
+      const ph=performance.now()/90;
+      u.legs.forEach((l,i)=> l.rotation.x = Math.sin(ph + (i%3===0?0:Math.PI))*0.55);
+    }
+    syncCatMeshFromState();
+  }
+  function tickCityCat(dt){
+    const cc=ensureCityCat();
+    if(cc.carried){
+      const car=findCarByPid(cc.carrier);
+      if(!car || !car.G || !car.G.parent){
+        if(cc.mesh.parent) cc.mesh.parent.remove(cc.mesh);
+        scene.add(cc.mesh);
+        cc.mesh.scale.setScalar(1.7);
+        cc.carried=false; cc.carrier=''; cc.phase='sit'; cc.sitT=1.2;
+        cc.pitch=0; cc.roll=0; cc.y=0;
+        syncCatMeshFromState();
+      } else {
+        cc.x=car.G.position.x; cc.y=car.G.position.y; cc.z=car.G.position.z;
+        if(cc.mesh.parent!==car.G){
+          if(cc.mesh.parent) cc.mesh.parent.remove(cc.mesh);
+          car.G.add(cc.mesh);
+          cc.mesh.position.set(0.45, 0.55, 0.18);
+          cc.mesh.rotation.set(0, 0.25, 0);
+          cc.mesh.scale.setScalar(1.35);
+        }
+        if(hostOk() && tornado && !cc.saved){
+          const fromPick=Math.hypot(car.G.position.x-cc.pickupX, car.G.position.z-cc.pickupZ);
+          const tornAtPick=Math.hypot(tornado.x-cc.pickupX, tornado.z-cc.pickupZ);
+          if(fromPick>=CAT_SAVE_R && tornAtPick<CAT_MARK_R){
+            cc.saved=true;
+            popup('SAVED THE CAT!<small>drove the kitty away from the tornado</small>');
+            say('Saved the cat! Hero hero!');
+          }
+        }
+      }
+      paintCatHud();
+      return;
+    }
+    if(cc.phase==='flight'){
+      integrateCityCatFlight(dt);
+      paintCatHud();
+      return;
+    }
+    if(cc.phase==='capture'){
+      integrateCityCatCapture(dt, efStats(cc.ef|0));
+      paintCatHud();
+      return;
+    }
+    if(hostOk() && tornado && cc.phase!=='dizzy'){
+      const st=efStats(tornado.ef);
+      const d=Math.hypot(cc.x-tornado.x, cc.z-tornado.z);
+      if(d<=st.r+18){
+        cc.ef=tornado.ef|0;
+        cc.phase='capture';
+        cc.t=0;
+        cc.pitch=0; cc.roll=0;
+        integrateCityCatCapture(dt, st);
+        paintCatHud();
+        return;
+      }
+    }
+    wanderCityCat(dt);
+    paintCatHud();
+  }
+  function paintCatHud(){
+    const paw=$('catPaw'), arrow=$('catArrow'), board=$('catBoard'), pad=$('padPick');
+    const play=getMode && getMode()==='play';
+    const cc=cityCat;
+    if(board) board.classList.toggle('hidden', !(play && cc && cc.carried));
+    if(!play || !cc || cc.carried){
+      if(paw) paw.classList.add('hidden');
+      if(arrow) arrow.classList.add('hidden');
+      if(pad){
+        pad.classList.toggle('hidden', !(play && cc && cc.carried));
+        if(cc && cc.carried) pad.textContent='LET OUT';
+      }
+      return;
+    }
+    const me=getMe && getMe();
+    const px=me&&me.G?me.G.position.x:camera.position.x;
+    const pz=me&&me.G?me.G.position.z:camera.position.z;
+    const d=Math.hypot(cc.x-px, cc.z-pz);
+    const close=d<=CAT_PICK_R+0.35 && getForm()==='car' && me && me.mode==='drive';
+    if(pad){
+      pad.classList.toggle('hidden', !close);
+      pad.textContent='PICK UP';
+    }
+    const showMark=d<=CAT_MARK_R;
+    const v=new V3(cc.x, 1.6, cc.z);
+    v.project(camera);
+    const fwd=new V3();
+    camera.getWorldDirection(fwd);
+    const ahead=(cc.x-camera.position.x)*fwd.x+(cc.z-camera.position.z)*fwd.z;
+    const on=ahead>4 && Math.abs(v.x)<0.92 && Math.abs(v.y)<0.86;
+    if(paw){
+      paw.classList.toggle('hidden', !(showMark && on));
+      if(showMark && on){
+        paw.style.left=((v.x*0.5+0.5)*100)+'%';
+        paw.style.top=((1-(v.y*0.5+0.5))*100)+'%';
+      }
+    }
+    if(arrow){
+      arrow.classList.toggle('hidden', !(showMark && !on));
+      if(showMark && !on){
+        let nx=v.x, ny=v.y;
+        if(ahead<0){ nx=-nx; ny=-ny; }
+        const mag=Math.hypot(nx,ny)||1;
+        nx/=mag; ny/=mag;
+        const ang=Math.atan2(nx, ny);
+        arrow.style.left=(50+nx*42)+'%';
+        arrow.style.top=(50-ny*36)+'%';
+        arrow.style.transform='translate(-50%,-50%) rotate('+ang+'rad)';
+      }
+    }
+  }
+
   function spawnDebris(){
     if(debris.length) return;
     const canMat=new THREE.MeshStandardMaterial({color:0x4a8f3a, metalness:.35, roughness:.55});
@@ -1386,11 +1842,13 @@ export function installRailCityControl(ctx){
 
   function preTick(dt){
     tickTornado(dt);
+    tickCityCat(dt);
     integrateTanker(dt);
   }
   function tick(dt){
     if(getMode && getMode()!=='play'){
       paintTornadoHud();
+      paintCatHud();
       return;
     }
     walkCat(dt);
@@ -1411,6 +1869,7 @@ export function installRailCityControl(ctx){
     }
     paintHp();
     paintTornadoHud();
+    paintCatHud();
   }
 
   function buyWedge(){
@@ -1442,9 +1901,11 @@ export function installRailCityControl(ctx){
       if(getForm()==='car') hopOutCat();
       else hopInCar();
     };
+    if($('padPick')) $('padPick').onclick=()=>toggleCityCat();
   }
 
   spawnDebris();
+  ensureCityCat();
   if(city.snow) setSnow(true, true);
   if(city.rain) setRain(true, true);
   bindUi();
@@ -1456,6 +1917,8 @@ export function installRailCityControl(ctx){
     setTraffic, setTrafficSpeed, setTrafficCrashes, setSnow, setRain,
     spawnTornado, stopTornado, preTick, efStats, GRAV, pickTornadoSpawn,
     throwTanker, tankerState, resetTanker, explodeTankerAt, BLAST_R,
+    pickUpCat, dropCat, toggleCityCat, setCityCat, cityCatState, cityCatOp,
+    get cityCat(){ return cityCatState(); },
     get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,y:tornado.mesh?tornado.mesh.position.y:0,on:true}:null; },
     get incidents(){ return incidents.map(i=>({id:i.id,x:i.x,z:i.z,t:i.t,fire:i.fire,player:i.player,phase:i.phase,tow:!!i.responders.find(e=>e.id==='tow'), police:!!i.responders.find(e=>e.id==='police'), amb:!!i.responders.find(e=>e.id==='ambulance'), firetruck:!!i.responders.find(e=>e.id==='fire')})); },
     onAiCrash, forceAiCrash, startIncident,
