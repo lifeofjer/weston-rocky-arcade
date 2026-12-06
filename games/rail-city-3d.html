@@ -218,9 +218,9 @@ window.addEventListener('error', function(ev){ (window.RC_ERRS = window.RC_ERRS 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { installKit } from './rail-city-kit.js?v=play13'; // tabby-cat + shared world + per-type car LOD + guest collide
-import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play13';
-import { installRailCityControl } from './rail-city-control.js?v=play13';
+import { installKit } from './rail-city-kit.js?v=play14'; // tabby-cat + shared world + per-type car LOD + guest collide
+import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play14';
+import { installRailCityControl } from './rail-city-control.js?v=play14';
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3;
 const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -642,8 +642,8 @@ for(const cx of XS){ const hw=RHW(cx); const pnl=new THREE.Mesh(new THREE.BoxGeo
 
 // ================= THE TRAIN =================
 const train={s:20, v:24, cruise:24, parts:[], len:0, derailed:false, dT:0, derailAt:null, lastHitter:''};
-{ const list=[buildLoco('4401'), buildLoco('4402'), buildRailCar('box',0x7a3418,17), buildRailCar('tank',0x1c1c1e,17.6), buildRailCar('hop',0x8b9097,17.4), buildRailCar('well',0x2a6fb5,18.2), buildRailCar('box',0xd8761c,17), buildRailCar('tank',0xe6e6e6,17.6), buildRailCar('gon',0x4a3b2c,15.6), buildRailCar('hop',0x2f8a85,17.4), buildRailCar('box',0x2f6a3a,17)];
-  let off=0; for(const p of list){ p.off=off; off+=p.len+1.0; p.g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } }); scene.add(p.g); train.parts.push(p); p.c=new V3(); p.h=new V3(1,0,0); }
+{ const list=[buildLoco('4401'), buildLoco('4402'), buildRailCar('box',0x7a3418,17), buildRailCar('oil',0x141416,17.8), buildRailCar('hop',0x8b9097,17.4), buildRailCar('well',0x2a6fb5,18.2), buildRailCar('box',0xd8761c,17), buildRailCar('tank',0xe6e6e6,17.6), buildRailCar('gon',0x4a3b2c,15.6), buildRailCar('hop',0x2f8a85,17.4), buildRailCar('box',0x2f6a3a,17)];
+  let off=0; for(const p of list){ p.off=off; off+=p.len+1.0; p.kind=p.kind|| (p.loco?'loco':'car'); p.oil=!!p.oil; p.g.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } }); scene.add(p.g); train.parts.push(p); p.c=new V3(); p.h=new V3(1,0,0); }
   train.len=off-1.0; }
 function placeTrain(){ for(const p of train.parts){ if(p.ent) continue; const sc=train.s-p.off-p.len/2, d=p.len/2-2.6, a=trackPt(sc+d), b=trackPt(sc-d);
   p.g.position.set((a.x+b.x)/2,.14,(a.z+b.z)/2); const yaw=Math.atan2(a.x-b.x,a.z-b.z); p.g.rotation.set(0,yaw,0); p.c.copy(p.g.position); p.h.set(Math.sin(yaw),0,Math.cos(yaw)); } }
@@ -1012,7 +1012,17 @@ function nearestX(p){ let best=XING[0]; for(const X of XING) if(Math.abs(X.x-p.x
 function updateTrain(dt){
   if(!train.derailed){ train.v+=(train.cruise-train.v)*Math.min(1,dt*.25); train.s=sMod(train.s+train.v*dt); placeTrain();
     if(train.derailAt!==null){ const d=sMod(train.derailAt-train.s); if(d<2 || d>LEN-20){ train.derailAt=null; derail(); } } }
-  else { train.dT+=dt; if(train.dT>16) restoreTrain(); }
+  else {
+    train.dT+=dt;
+    let tankerUp=false;
+    for(const p of train.parts){ if(p.ent && p.ent.tankerFly) tankerUp=true; }
+    const wait=train.tornadoDerail?38:16;
+    if(train.dT>wait && !tankerUp) restoreTrain();
+  }
+  if(train.wobbleT>0 && !train.derailed){
+    train.wobbleT-=dt; train.wobblePh=(train.wobblePh||0)+dt*9;
+    for(const p of train.parts){ if(p.ent) continue; p.g.rotation.z=Math.sin((train.wobblePh||0)+p.off)*0.07; }
+  }
   const cam=camera.position; let nearB=null, nb=1e9;
   for(const X of XING){ const diff=sMod(X.s-train.s), occ=sMod(train.s-X.s); let act=diff<230 || occ<train.len+14; if(train.derailed){ const lp=train.parts[0].g.getWorldPosition(_p); act=Math.hypot(lp.x-X.x,lp.z-RZ)<320; }
     X.active=act; X.ang+=((act?0:Math.PI/2)-X.ang)*Math.min(1,dt*2); for(const g of X.gates) g.pivot.rotation.z=g.dir*X.ang;
@@ -1049,18 +1059,29 @@ function frontHit(e,p,rel,depth,wc){ const h=p.h, n=new V3(h.z,0,-h.x);
   if(e.pid) train.lastHitter=e.pid; else if(e===me && window.RC_KIT && window.RC_KIT.myId) train.lastHitter=window.RC_KIT.myId()||train.lastHitter;
   if(rel>9) startSlow(e,2.8); if(Math.random()<.6) say(pick(LINES.hit));
   if(rel>13 && Math.random()<(e.mass>=3?.55:.3)) setTimeout(()=>{ if(!train.derailed) derail(); },140); }
-function derail(opts={}){ if(train.derailed) return; if(opts.hitter) train.lastHitter=opts.hitter; train.derailed=true; train.dT=0; const v=Math.max(train.v,14), side0=Math.random()<.5?-1:1;
+function derail(opts={}){ if(train.derailed) return; if(opts.hitter) train.lastHitter=opts.hitter; train.derailed=true; train.dT=0; train.tornadoDerail=!!opts.fromTornado; train.derailEf=opts.ef!=null?opts.ef:4;
+  const v=Math.max(train.v,14), side0=Math.random()<.5?-1:1;
+  const ef=train.derailEf|0, fromT=!!opts.fromTornado;
+  const throwK=fromT?(ef<=3?0.32:ef<=4?0.85:1.4):1;
+  const tipSet=new Set();
+  if(fromT && ef<=3){
+    const idxs=train.parts.map((p,i)=>i).filter(i=>!train.parts[i].loco);
+    while(tipSet.size<Math.min(2,idxs.length)) tipSet.add(idxs[(Math.random()*idxs.length)|0]);
+  }
   train.parts.forEach((p,i)=>{ const comY=1.9, R=new THREE.Group(); R.position.set(p.g.position.x,.14+comY,p.g.position.z); R.rotation.y=p.g.rotation.y; scene.add(R); R.add(p.g); p.g.position.set(0,-comY,0); p.g.rotation.set(0,0,0);
-    const e={isTrain:true, part:p, G:R, g:p.g, def:{name:'TRAIN'}, L:p.len, W:3.1, mode:'tumble', v:new V3(), w:new V3(), mass:p.mass, com:comY, top:p.H, cd:0, landCd:0, sleepT:0, hits:0, crush:0, fire:0, smokeT:0, dmg:0, corners:[], fwd:0, yaw:R.rotation.y, mu:.32, born:0};
+    const e={isTrain:true, part:p, oil:!!p.oil, G:R, g:p.g, def:{name:p.oil?'OIL TANKER':'TRAIN'}, L:p.len, W:3.1, mode:'tumble', v:new V3(), w:new V3(), mass:p.mass, com:comY, top:p.H, cd:0, landCd:0, sleepT:0, hits:0, crush:0, fire:0, smokeT:0, dmg:0, corners:[], fwd:0, yaw:R.rotation.y, mu:.32, born:0, vy:0};
     for(const x of [-1.55,1.55]) for(const y of [-comY+.05,p.H-comY]) for(const z of [-p.len/2,p.len/2]) e.corners.push(new V3(x,y,z));
     e.I=e.mass*(p.len*p.len+3.1*3.1+p.H*p.H)/14; const h=p.h, n=new V3(h.z,0,-h.x);
     const side=(i%2===0?side0:-side0)*(Math.random()<.2?-1:1);
-    e.v.copy(h).multiplyScalar(v*(i===0?.85:1)).addScaledVector(n,side*rand(2,5.5)*(.6+Math.min(i,4)*.18)); e.v.y=rand(1.5,4);
-    e.w.set(0,side*rand(.25,.75)*(i===0?.6:1),0).addScaledVector(h,-side*rand(.3,1.3)); p.ent=e; ents.push(e); });
-  const lp=train.parts[0].ent.G.position; sparks(lp.clone().setY(1),60,train.parts[0].h); dust(lp,24); boom(lp.clone().addScaledVector(train.parts[0].h,10),20); crashSnd(1,false); trainHorn(1,[.6,.4]); shake=.9;
-  startSlow(train.parts[0].ent,3.2,true); if(!opts.quiet){ popup('TRAIN DERAIL!<small>the train jumped the tracks!</small>'); say(pick(LINES.derail)); if(window.RC_KIT && window.RC_KIT.noteDerail) window.RC_KIT.noteDerail(); } }
+    const tip=!fromT || ef>=4 || tipSet.has(i) || p.oil;
+    const sideAmt=tip?rand(2,5.5)*throwK*(.6+Math.min(i,4)*.18):rand(0.3,1.0);
+    e.v.copy(h).multiplyScalar(v*(i===0?.85:1)*(tip?1:0.12)*throwK).addScaledVector(n,side*sideAmt); e.v.y=tip?rand(1.5,4)*throwK:rand(0.15,0.55);
+    e.w.set(0,side*rand(.25,.75)*(i===0?.6:1)*(tip?1:0.25),0).addScaledVector(h,-side*rand(.3,1.3)*(tip?1:0.2)); p.ent=e; ents.push(e); });
+  const lp=train.parts[0].ent.G.position; sparks(lp.clone().setY(1),fromT?28:60,train.parts[0].h); dust(lp,fromT?12:24); boom(lp.clone().addScaledVector(train.parts[0].h,10),fromT?12:20); crashSnd(1,false); trainHorn(1,[.6,.4]); shake=fromT?.55:.9;
+  if(!fromT) startSlow(train.parts[0].ent,3.2,true);
+  if(!opts.quiet){ popup(fromT?'TRAIN DERAILED!<small>the tornado knocked the train off the tracks!</small>':'TRAIN DERAIL!<small>the train jumped the tracks!</small>'); say(pick(LINES.derail)); if(window.RC_KIT && window.RC_KIT.noteDerail) window.RC_KIT.noteDerail(); } }
 function restoreTrain(){ if(!train.derailed) return; for(const p of train.parts){ const e=p.ent; if(!e) continue; const i=ents.indexOf(e); if(i>=0) ents.splice(i,1); scene.add(p.g); scene.remove(e.G); p.ent=null; }
-  train.derailed=false; train.lastHitter=''; const X=nearestX(focus()); train.s=sMod(X.s-1100); train.v=train.cruise; placeTrain(); }
+  train.derailed=false; train.lastHitter=''; train.tornadoDerail=false; train.wobbleT=0; train.tankerTried=false; if(window.RC_CTRL && window.RC_CTRL.resetTanker) window.RC_CTRL.resetTanker(); const X=nearestX(focus()); train.s=sMod(X.s-1100); train.v=train.cruise; placeTrain(); }
 function packTrain(){
   return { s:+train.s.toFixed(2), v:+train.v.toFixed(2), derailed:!!train.derailed, lastHitter:train.lastHitter||'',
     cars: train.parts.map(p=>{ if(!p.ent) return {d:0}; const P=p.ent.G.position, q=p.ent.G.quaternion; return {d:1,x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),qx:+q.x.toFixed(3),qy:+q.y.toFixed(3),qz:+q.z.toFixed(3),qw:+q.w.toFixed(3)}; }) };
@@ -1221,7 +1242,7 @@ function simStep(rdt){ const inTornado=me&&me.tornadoCaught; const dt=rdt*((slow
   trainHits();
   if(window.RC_CTRL) window.RC_CTRL.preTick(dt);
   for(const e of ents){ if(e.cd>0) e.cd-=dt; if(e.landCd>0) e.landCd-=dt;
-    if(e.tornadoCaught){ /* tornado preTick owns throw + landing */ }
+    if(e.tornadoCaught || e.tankerFly){ /* tornado / tanker arc owned by preTick */ }
     else if(e.mode==='drive') drivePlayer(e,dt); else if(e.mode==='ai' && host && !e.net) aiStep(e,dt); else if(e.mode==='tumble' && (host || e===me)){ rigidStep(e,dt/2); if(e.mode==='tumble') rigidStep(e,dt/2); }
     if(e.isTrain) continue; const P=e.G.position, dc=P.distanceTo(camera.position);
     const bars=e.g.userData.bars; if(bars && !e.inst){ const fl=Math.floor(performance.now()/160)%2; bars[0].emissiveIntensity=fl?5:.15; bars[1].emissiveIntensity=fl?.15:5; }
@@ -1270,6 +1291,10 @@ window.RC_CTRL=installRailCityControl({
   simHost, spawnAI, startPlay, chooseCar:setSel,
   groundY, landY, roofAt, pushOut, dust, thump, crashSnd,
   nudgeShake:v=>{ shake=Math.max(shake,v); },
+  boom, shard,
+  boomSnd:()=>{ nz(1.2,.62,180,32); nz(.55,.42,900,70); tone(46,.95,'sine',.28,0,16); crashSnd(.8,false); },
+  getTrain:()=>train,
+  derailTrain:opts=>derail(opts||{}),
 });
 kitCtx.packCity=()=>window.RC_CTRL.packCity();
 kitCtx.applyCity=(s,fromNet)=>window.RC_CTRL.applyCity(s,fromNet);
@@ -1288,7 +1313,9 @@ window.RC={ get mode(){ return mode; }, startPlay, setSel, callTrain, derail, sp
   get form(){ return formDrive; }, get stage(){ return me?window.RC_CTRL.stageOf(me.hp):'OK'; }, hopOut:()=>window.RC_CTRL.hopOutCat(), hopIn:()=>window.RC_CTRL.hopInCar(),
   buyWedge:()=>window.RC_CTRL.buyWedge(), get cat(){ return kitty?{x:kitty.position.x,y:kitty.position.y,z:kitty.position.z,vis:kitty.visible}:null; },
   get snow(){ return window.RC_CTRL.snow; },
-  get train(){ return {s:+train.s.toFixed(1), v:+train.v.toFixed(1), derailed:train.derailed, len:+train.len.toFixed(1), lead:train.parts[0].ent?train.parts[0].ent.G.position.toArray().map(v=>+v.toFixed(1)):train.parts[0].c.toArray().map(v=>+v.toFixed(1))}; },
+  get train(){ return {s:+train.s.toFixed(1), v:+train.v.toFixed(1), derailed:train.derailed, tornadoDerail:!!train.tornadoDerail, len:+train.len.toFixed(1), oil:!!train.parts.some(p=>p.oil), lead:train.parts[0].ent?train.parts[0].ent.G.position.toArray().map(v=>+v.toFixed(1)):train.parts[0].c.toArray().map(v=>+v.toFixed(1))}; },
+  throwTanker:opts=>window.RC_CTRL.throwTanker(opts||{}),
+  get tanker(){ return window.RC_CTRL.tankerState(); },
   setTrain(s,v){ if(train.derailed) restoreTrain(); train.s=sMod(s); train.v=v; train.cruise=Math.max(24,v); placeTrain(); }, X:XS,
   get cars(){ return ents.filter(e=>!e.isTrain).map(e=>({n:e.def.name, m:e.mode, me:e===me, x:+e.G.position.x.toFixed(1), y:+e.G.position.y.toFixed(2), z:+e.G.position.z.toFixed(1), crush:+e.crush.toFixed(2), hits:e.hits, wheels:e.g.userData.wheels.length, hp:e.hp, id:e.id||'', responder:!!e.responder})); },
   get trafficN(){ return ents.filter(e=>e.mode==='ai'&&!e.responder&&!e.isTrain).length; },

@@ -559,14 +559,16 @@ export function createVehicleSystem(THREE, mergeGeometries, opts={}){
     TB(g,2.9,.35,len,k,0,1.25,0); for(const s of [-1,1]) TB(g,.4,.3,.6,k,0,1.05,s*(hz+.2));
     truck(g,hz-2.4,2,.45); truck(g,-hz+2.4,2,.45);
     if(kind==='box'){ TB(g,3.12,3.6,len-.4,mat,0,3.2,0); for(let z=-hz+.8; z<hz-.6; z+=1.0) for(const s of [-1,1]) TB(g,.06,3.4,.09,dk,s*1.57,3.15,z); TB(g,3.2,3.1,3.0,dk,0,3.0,0); TB(g,3.2,.14,len-.3,dk,0,5.04,0); for(const s of [-1,1]) TB(g,3.24,.1,4,TM.steel,0,1.55+s*0,0); H=5.1; }
-    else if(kind==='tank'){ TC(g,1.5,len-2.2,22,mat,0,3.0,0,'z'); for(const s of [-1,1]){ const e=new THREE.Mesh(new THREE.SphereGeometry(1.5,20,10,0,Math.PI*2,0,Math.PI/2),mat); e.rotation.x=s*Math.PI/2; e.scale.y=.45; e.position.set(0,3.0,s*(hz-1.1)); g.add(e); }
-      TC(g,.55,.5,14,dk,0,4.6,0); TB(g,3.1,.08,2.2,TM.steel,0,4.4,0); TB(g,3.04,.22,len-2,dk,0,3.0,0); H=4.7; }
+    else if(kind==='tank' || kind==='oil'){ TC(g,1.5,len-2.2,22,mat,0,3.0,0,'z'); for(const s of [-1,1]){ const e=new THREE.Mesh(new THREE.SphereGeometry(1.5,20,10,0,Math.PI*2,0,Math.PI/2),mat); e.rotation.x=s*Math.PI/2; e.scale.y=.45; e.position.set(0,3.0,s*(hz-1.1)); g.add(e); }
+      TC(g,.55,.5,14,dk,0,4.6,0); TB(g,3.1,.08,2.2,TM.steel,0,4.4,0); TB(g,3.04,.22,len-2,dk,0,3.0,0);
+      if(kind==='oil') letter(g,'OIL','#f2f2f2',5.8,.85,3.05,0);
+      H=4.7; }
     else if(kind==='hop'){ const a=hz-.5, w=(2*a)/3, P=[[a,4.8],[a,2.5]]; for(let b=0;b<3;b++){ const z0=a-b*w; P.push([z0-w*.32,1.3],[z0-w*.68,1.3],[z0-w,2.5]); } P.push([-a,4.8]); g.add(new THREE.Mesh(sideExtrude(P,3.05,.04,2),mat));
       for(let z=-a+.9; z<a; z+=1.8) for(const s of [-1,1]) TB(g,.06,2.2,.12,dk,s*1.53,3.7,z); TB(g,2.4,.1,len-1.2,dk,0,4.85,0); H=4.9; }
     else if(kind==='well'){ const cA=new THREE.MeshStandardMaterial({color:col, metalness:.4, roughness:.55}), cB=new THREE.MeshStandardMaterial({color:0x1f5ba8, metalness:.4, roughness:.55});
       TB(g,2.5,2.6,12.2,cA,0,2.75,0); TB(g,2.5,2.6,15.6,cB,0,5.37,0); for(let z=-7.5; z<7.6; z+=.5) for(const s of [-1,1]) TB(g,.04,2.5,.12,(z>-6.1&&z<6.1)?cA:cB,s*1.26,(z>-6.1&&z<6.1)?2.75:5.37,z); H=6.7; }
     else { TB(g,3.1,2.0,len-.4,mat,0,2.45,0); for(let z=-hz+1; z<hz-.6; z+=1.4) for(const s of [-1,1]) TB(g,.08,1.9,.12,dk,s*1.56,2.45,z); const coal=new THREE.Mesh(new THREE.BoxGeometry(2.8,.6,len-1,1,1,8), new THREE.MeshStandardMaterial({color:0x151515, roughness:1, flatShading:true})); coal.position.y=3.5; g.add(coal); H=3.9; }
-    bake(g); return {g, len, mass:35, H}; }
+    bake(g); return {g, len, mass:kind==='oil'?42:35, H, kind, oil:kind==='oil'}; }
   function buildFrontRunnerLoco(num){ const g=new THREE.Group(), L=20.2, hz=L/2, sil=TM.silver, k=TM.black;
     TB(g,3.05,.36,L,k,0,1.38,0); TB(g,3.08,.1,L-.3,TM.red,0,1.32,0);
     truck(g,6.4,3,.5); truck(g,-6.2,3,.5);
