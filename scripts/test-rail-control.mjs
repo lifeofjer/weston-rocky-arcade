@@ -69,8 +69,8 @@ function check(cond, msg) {
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
   const cars = fs.readFileSync(path.join(root, 'games/arcade-cars.js'), 'utf8');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play18/.test(html), 'City Control module + play18');
-  check(/rail-city-3d\.html\?v=play18/.test(idx), 'index card cache play18');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play19/.test(html), 'City Control module + play19');
+  check(/rail-city-3d\.html\?v=play19/.test(idx), 'index card cache play19');
   check(/SNAP!/.test(ctrl) && /BREAK FREE!/.test(ctrl) && /trapDrive/.test(ctrl), 'mouse trap SNAP + BREAK FREE');
   check(/kind === 'trap'/.test(kit), 'Play Together trap host event');
   check(/CAT ON BOARD/.test(html) && /PICK UP/.test(html) && /padPick/.test(html), 'cat HUD + iPad PICK UP');
@@ -96,7 +96,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play18', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play19', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -133,7 +133,7 @@ function collectPageErrs(pageErrs, prefix) {
   const { page, pageErrs } = await openGame();
   const boot = await page.evaluate(() => {
     const R = window.RC;
-    R.startPlay();
+    R.startPlay(); if (R.setAutoSnow) R.setAutoSnow(false);
     R.sim(0.4);
     return {
       ready: !!window.RC_READY,
@@ -685,12 +685,66 @@ function collectPageErrs(pageErrs, prefix) {
     R.setSnow(true);
     R.sim(0.4);
     const on = { snow: R.snow, xmas: !!(R.CTRL.xmas && R.CTRL.xmas.on), flakes: R.CTRL.xmas && R.CTRL.xmas.flakes };
+    const w0 = R.weather;
+    // sit on an icy patch — should feel slippery and toast
+    const ice = (R.CTRL.xmas.ice || []).find(i => i.life > 0.5);
+    let slip = 0, icePop = '';
+    if (ice) {
+      R.setMe(ice.x, ice.z, 0);
+      R.sim(0.2);
+      slip = R.iceSlip(ice.x, ice.z);
+      icePop = document.getElementById('pop').innerText;
+    }
+    // near a plow
+    const p0 = R.CTRL.xmas.plows[0];
+    R.setMe(p0.G.position.x + 4, p0.G.position.z + 4, 0);
+    R.sim(0.25);
+    const plowPop = document.getElementById('pop').innerText;
+    const startP = { x: p0.G.position.x, z: p0.G.position.z };
+    const banks0 = (R.CTRL.xmas.stats && R.CTRL.xmas.stats().banks) || 0;
+    for (let i = 0; i < 40; i++) R.sim(0.2);
+    const endP = { x: p0.G.position.x, z: p0.G.position.z };
+    const banks1 = R.CTRL.xmas.stats().banks;
+    const salt = R.CTRL.xmas.salts[0];
+    const saltMoved = salt && Math.hypot(salt.G.position.x - p0.G.position.x, salt.G.position.z - p0.G.position.z) < 40;
+    R.setMe(salt.G.position.x + 3, salt.G.position.z + 3, 0);
+    R.sim(0.3);
+    const saltPop = document.getElementById('pop').innerText;
+    // salt melts ice
+    const patch = (R.CTRL.xmas.ice || []).find(i => i.life > 0.5);
+    let melted = false, life0 = 0, life1 = 0;
+    if (patch && salt) {
+      life0 = patch.life;
+      salt.G.position.x = patch.x; salt.G.position.z = patch.z;
+      for (let i = 0; i < 20; i++) R.sim(0.2);
+      life1 = patch.life;
+      melted = life1 < life0;
+    }
+    const packed = R.CTRL.packCity();
+    const snapOk = !!(packed.weather && packed.weather.plows && packed.weather.salts && packed.weather.ice);
+    // hop into the plow
+    R.setMe(p0.G.position.x + 2, p0.G.position.z, 0);
+    R.sim(0.05);
+    const hopped = R.CTRL.workButton();
+    const riding = !!R.CTRL.workRide;
+    R.CTRL.hopOffWork && R.CTRL.hopOffWork();
     R.setSnow(false);
     R.sim(0.2);
     const off = { snow: R.snow, on: !!(R.CTRL.xmas && R.CTRL.xmas.on) };
-    return { on, off };
+    return { on, off, w0, slip, icePop, plowPop, saltPop, startP, endP, banks0, banks1,
+      saltMoved, melted, life0, life1, snapOk, hopped, riding };
   });
   check(snow.on.snow && snow.on.xmas, 'snow toggle installs flakes/plows');
+  check(snow.w0 && snow.w0.plows >= 1 && snow.w0.salts >= 1 && snow.w0.ice >= 4, `plows, salt trucks, ice patches ${JSON.stringify(snow.w0)}`);
+  check(snow.slip > 0.2 && /ICY ROAD!/.test(snow.icePop), `icy patch is slippery slip=${snow.slip && snow.slip.toFixed(2)} ${JSON.stringify(snow.icePop)}`);
+  check(/SNOWPLOW!/.test(snow.plowPop) && /pushing snow into piles/.test(snow.plowPop), `plow popup ${JSON.stringify(snow.plowPop)}`);
+  check(/SALT TRUCK!/.test(snow.saltPop) && /salt melts the ice/.test(snow.saltPop), `salt popup ${JSON.stringify(snow.saltPop)}`);
+  check(Math.hypot(snow.endP.x - snow.startP.x, snow.endP.z - snow.startP.z) > 8, 'AI snowplow drives the roads');
+  check(snow.banks1 > snow.banks0, `plow leaves roadside piles ${snow.banks0}→${snow.banks1}`);
+  check(snow.saltMoved, 'salt truck follows the plow');
+  check(snow.melted && snow.life1 < snow.life0, `salt melts ice ${snow.life0}→${snow.life1}`);
+  check(snow.snapOk, 'Play Together packs plows, salt, and ice');
+  check(snow.hopped && snow.riding, 'player can hop into a plow');
   check(!snow.off.snow && !snow.off.on, 'snow toggle off disposes');
 
   const wedge = await page.evaluate(() => {
@@ -731,11 +785,11 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play18', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play19', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
-    R.startPlay();
+    R.startPlay(); if (R.setAutoSnow) R.setAutoSnow(false);
     R.sim(0.2);
     const city = document.getElementById('padCity');
     const hop = document.getElementById('padHop');
