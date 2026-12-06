@@ -69,14 +69,14 @@ function check(cond, msg) {
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
   const cars = fs.readFileSync(path.join(root, 'games/arcade-cars.js'), 'utf8');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play16/.test(html), 'City Control module + play16');
-  check(/rail-city-3d\.html\?v=play16/.test(idx), 'index card cache play16');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play17/.test(html), 'City Control module + play17');
+  check(/rail-city-3d\.html\?v=play17/.test(idx), 'index card cache play17');
   check(/SNAP!/.test(ctrl) && /BREAK FREE!/.test(ctrl) && /trapDrive/.test(ctrl), 'mouse trap SNAP + BREAK FREE');
   check(/kind === 'trap'/.test(kit), 'Play Together trap host event');
   check(/CAT ON BOARD/.test(html) && /PICK UP/.test(html) && /padPick/.test(html), 'cat HUD + iPad PICK UP');
   check(/KITTY GOT TOSSED/.test(ctrl) && /SAVED THE CAT/.test(ctrl) && /toggleCityCat/.test(ctrl), 'cat pickup + tornado toss');
   check(/kind === 'cityCat'/.test(kit), 'Play Together cityCat host event');
-  check(/TRAIN DERAILED/.test(html) && /TANKER EXPLOSION/.test(ctrl), 'derail + tanker explosion toasts');
+  check(/TRAIN DERAILED/.test(html) && /MEGA TANKER BOOM!/.test(ctrl), 'derail + mega tanker boom toasts');
   check(/kind==='oil'/.test(cars) && /letter\(g,'OIL'/.test(cars), 'generic OIL tanker car type');
   check(/tornadoCaught/.test(html) && /preTick/.test(ctrl) && /GRAV/.test(ctrl) && /launchCar/.test(ctrl), 'ballistic tornado skip ground clamp via preTick');
   check(/TORNADO NEARBY/.test(html) && /pickTornadoSpawn/.test(ctrl), 'far random spawn + nearby warning HUD');
@@ -96,7 +96,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play16', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play17', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -429,8 +429,72 @@ function collectPageErrs(pageErrs, prefix) {
       hp: R.health, startHp: meFar.hp,
       d: Math.hypot((R.tanker.landX ?? R.tanker.x) - meFar.x, (R.tanker.landZ ?? R.tanker.z) - meFar.z),
     };
+
+    const guaranteed = [];
+    for (let k = 0; k < 5; k++) {
+      R.restoreTrain();
+      R.stopTornado();
+      if (R.CTRL.resetTanker) R.CTRL.resetTanker();
+      R.setTrain(40 + k * 12, 28);
+      R.sim(0.04);
+      const L = R.train.lead;
+      R.spawnTornado(4, L[0], L[2]);
+      let got = false;
+      for (let i = 0; i < 50 && !got; i++) {
+        R.sim(1 / 30);
+        got = !!(R.tanker.flying || R.tanker.exploded || (R.tanker.flyingN > 0));
+      }
+      guaranteed.push(got);
+      R.stopTornado();
+    }
+
+    R.restoreTrain();
+    if (R.CTRL.resetTanker) R.CTRL.resetTanker();
+    R.setTrain(90, 26);
+    R.sim(0.04);
+    R.derail({ fromTornado: true, ef: 5, quiet: true });
+    R.sim(0.45);
+    const airCars = R.E.filter(e => e.isTrain && e.G && (e.trainFly || e.tankerFly || e.G.position.y > 4));
+    const scatter = { n: airCars.length, fly: airCars.filter(e => e.trainFly || e.tankerFly).length };
+
+    R.restoreTrain();
+    if (R.CTRL.resetTanker) R.CTRL.resetTanker();
+    R.setTrain(110, 24);
+    R.sim(0.04);
+    R.derail({ fromTornado: true, ef: 4, quiet: true });
+    for (const e of R.E) {
+      if (e.isTrain) {
+        e.oil = false;
+        e.tankerFly = false;
+        e.tankerUsed = false;
+        e.trainFly = false;
+        if (e.part) e.part.oil = false;
+      }
+    }
+    if (R.CTRL.resetTanker) R.CTRL.resetTanker();
+    const lead3 = R.train.lead;
+    const promoted = R.throwTanker({ nearPlayer: false, T: 2.0, tx: lead3[0] + 24, tz: lead3[2] + 8 });
+    const promote = {
+      ok: !!(promoted && promoted.e),
+      flying: !!(R.tanker.flying),
+      named: !!(promoted && promoted.e && promoted.e.def && /TANKER/i.test(promoted.e.def.name)),
+    };
+
+    R.restoreTrain();
+    if (R.CTRL.resetTanker) R.CTRL.resetTanker();
+    R.setTrain(140, 24);
+    R.sim(0.04);
+    R.derail({ fromTornado: true, ef: 6, quiet: true });
+    if (R.CTRL.resetTanker) R.CTRL.resetTanker();
+    for (const e of R.E) {
+      if (e.isTrain) { e.tankerFly = false; e.tankerUsed = false; e.trainFly = false; }
+    }
+    R.throwTanker({ nearPlayer: false });
+    R.throwTanker({ nearPlayer: false });
+    const dual = { count: R.tanker.count, flyingN: R.tanker.flyingN };
+
     R.stopTornado();
-    return { afterEf6, parabola, near, farP, oil: afterEf6.oil };
+    return { afterEf6, parabola, near, farP, oil: afterEf6.oil, guaranteed, scatter, promote, dual };
   });
   check(derail.afterEf6.derailed === true, 'EF6 funnel on train derails (derailed=true)');
   check(derail.oil, 'train consist includes an oil tanker');
@@ -446,6 +510,14 @@ function collectPageErrs(pageErrs, prefix) {
   check(derail.farP.exploded && derail.farP.hp === derail.farP.startHp,
     `far player takes no blast damage hp=${derail.farP.hp} d=${derail.farP.d && derail.farP.d.toFixed(1)}`);
   check(derail.near.firetruck, 'explosion dispatches a fire truck');
+  check(derail.guaranteed && derail.guaranteed.length === 5 && derail.guaranteed.every(Boolean),
+    `guaranteed tanker on every EF4+ derail ${JSON.stringify(derail.guaranteed)}`);
+  check(derail.scatter && derail.scatter.n >= 4,
+    `multiple cars thrown on EF5 n=${derail.scatter && derail.scatter.n} fly=${derail.scatter && derail.scatter.fly}`);
+  check(derail.promote && derail.promote.ok && derail.promote.flying,
+    `no-oil car acts as tanker flying=${derail.promote && derail.promote.flying} named=${derail.promote && derail.promote.named}`);
+  check(derail.dual && derail.dual.flyingN >= 2,
+    `EF5-6 can throw 2 tankers flyingN=${derail.dual && derail.dual.flyingN} count=${derail.dual && derail.dual.count}`);
 
   const kitty = await page.evaluate(() => {
     const R = window.RC;
@@ -659,7 +731,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play16', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play17', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
