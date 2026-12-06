@@ -68,9 +68,9 @@ function check(cond, msg) {
   const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play11/.test(html), 'City Control module + play11');
-  check(/rail-city-3d\.html\?v=play11/.test(idx), 'index card cache play11');
-  check(/tornadoCaught/.test(html) && /preTick/.test(ctrl) && /LIFT_BY_EF/.test(ctrl), 'tornado lift skips ground clamp via preTick');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play12/.test(html), 'City Control module + play12');
+  check(/rail-city-3d\.html\?v=play12/.test(idx), 'index card cache play12');
+  check(/tornadoCaught/.test(html) && /preTick/.test(ctrl) && /GRAV/.test(ctrl) && /launchCar/.test(ctrl), 'ballistic tornado skip ground clamp via preTick');
   check(/police Volt Wedge/.test(idx), 'index card says Volt Wedge not Cybertruck');
   check(/packCity/.test(kit) && /kind === 'city'/.test(kit), 'shared world packs city settings');
 }
@@ -87,7 +87,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play11', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play12', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -203,67 +203,84 @@ function collectPageErrs(pageErrs, prefix) {
 
   const torn = await page.evaluate(() => {
     const R = window.RC;
+    if (R.endSlow) R.endSlow();
+    const G = R.CTRL.GRAV;
     const levels = [];
     for (let ef = 0; ef <= 6; ef++) {
       R.buyWedge();
-      R.setMe(20, -40, 0);
+      if (R.endSlow) R.endSlow();
+      R.setMe(0, -90, 0);
       R.sim(0.05);
       const me0 = R.me;
-      // Nearby, not on top — still inside the generous catch radius.
-      R.spawnTornado(ef, me0.x + 10, me0.z + 8);
-      let maxY = me0.y, maxDxz = 0, caught = false;
-      for (let i = 0; i < 48; i++) {
+      R.spawnTornado(ef, me0.x + 8, me0.z + 4);
+      let maxY = me0.y, maxDxz = 0, caught = false, phases = [];
+      for (let i = 0; i < 90; i++) {
         R.sim(1 / 30);
         const m = R.me;
         if (!m) break;
         maxY = Math.max(maxY, m.y);
         maxDxz = Math.max(maxDxz, Math.hypot(m.x - me0.x, m.z - me0.z));
         if (m.caught) caught = true;
+        if (m.phase && phases[phases.length - 1] !== m.phase) phases.push(m.phase);
       }
       levels.push({
-        ef,
-        y0: me0.y,
-        maxY,
-        dy: maxY - me0.y,
-        maxDxz,
-        caught,
-        hp: R.health,
-        on: !!(R.tornado && R.tornado.on),
+        ef, y0: me0.y, maxY, dy: maxY - me0.y, maxDxz, caught, phases,
+        hp: R.health, on: !!(R.tornado && R.tornado.on),
       });
       R.stopTornado();
     }
+
     R.buyWedge();
-    R.setMe(20, -40, 0);
+    if (R.endSlow) R.endSlow();
+    R.setMe(0, -240, 0);
     R.sim(0.05);
-    const y0 = R.me.y;
-    R.spawnTornado(6, R.me.x + 6, R.me.z + 4);
-    let peakY = y0;
-    for (let i = 0; i < 60; i++) {
+    const start = { x: R.me.x, y: R.me.y, z: R.me.z, hp: R.health };
+    R.spawnTornado(6, start.x + 8, start.z + 4);
+    const samples = [];
+    let landed = false, land = null;
+    for (let i = 0; i < 420; i++) {
       R.sim(1 / 30);
-      if (R.me) peakY = Math.max(peakY, R.me.y);
+      const m = R.me;
+      if (!m) break;
+      samples.push({ x: m.x, y: m.y, z: m.z, vy: m.vy, phase: m.phase, caught: m.caught });
+      if (m.phase === 'bounce' || m.phase === 'settle' || (!m.caught && samples.some(s => s.phase === 'flight'))) {
+        landed = true;
+        land = m;
+        break;
+      }
     }
-    R.stopTornado();
-    let landed = false;
-    for (let i = 0; i < 200; i++) {
-      R.sim(1 / 30);
-      if (R.totaled) { landed = true; break; }
-      if (R.me && !R.me.caught && R.me.y < y0 + 1.5) { landed = true; break; }
-    }
-    return { levels, peakY, y0, totaled: R.totaled, form: R.form, hp: R.health, landed };
+    const flight = samples.filter(s => s.phase === 'flight');
+    const dvs = [];
+    for (let i = 1; i < flight.length; i++) dvs.push(flight[i].vy - flight[i - 1].vy);
+    const meanDv = dvs.length ? dvs.reduce((a, b) => a + b, 0) / dvs.length : 0;
+    const varDv = dvs.length ? dvs.reduce((a, b) => a + (b - meanDv) * (b - meanDv), 0) / dvs.length : 0;
+    const end = land || R.me;
+    const dist = end ? Math.hypot(end.x - start.x, end.z - start.z) : 0;
+    const gy = end && R.groundY ? R.groundY(end.x, end.z) : 0;
+    const ly = end && R.landY ? R.landY(end.x, end.z) : gy;
+    return {
+      levels, G, flightN: flight.length, meanDv, stdDv: Math.sqrt(varDv),
+      dist, start, end: end ? { x: end.x, y: end.y, z: end.z, phase: end.phase, hp: end.hp } : null,
+      gy, ly, hp: R.health, startHp: start.hp, landed, totaled: R.totaled, form: R.form,
+      peakY: Math.max(...samples.map(s => s.y), start.y),
+    };
   });
   check(torn.levels.length === 7 && torn.levels.every(x => x.on), 'tornado spawns at every EF0–EF6');
-  const ef0 = torn.levels[0], ef1 = torn.levels[1], ef6 = torn.levels[6];
-  check(ef0.caught && ef0.maxDxz > 3, `EF0 slides the car dxz=${ef0.maxDxz.toFixed(2)} dy=${ef0.dy.toFixed(2)}`);
-  check(ef1.caught && ef1.dy > 1.2, `EF1 lifts the car dy=${ef1.dy.toFixed(2)}`);
-  check(torn.levels[2].dy > 6, `EF2 lifts higher dy=${torn.levels[2].dy.toFixed(2)}`);
-  check(torn.levels[3].dy > torn.levels[2].dy * 0.9, `EF3 ≥ EF2 dy ${torn.levels[3].dy.toFixed(1)} vs ${torn.levels[2].dy.toFixed(1)}`);
-  check(torn.levels[4].dy > 18, `EF4 high throw dy=${torn.levels[4].dy.toFixed(2)}`);
-  check(torn.levels[5].dy > 28, `EF5 super throw dy=${torn.levels[5].dy.toFixed(2)}`);
-  check(ef6.caught && ef6.dy > 50, `EF6 MEGA flies way up dy=${ef6.dy.toFixed(2)}`);
-  check(torn.levels.every((a, i) => i === 0 || a.dy + 0.4 >= torn.levels[i - 1].dy * 0.85),
-    `height scales with EF ${torn.levels.map(l => l.ef + ':' + l.dy.toFixed(1)).join(' ')}`);
-  check(torn.peakY - torn.y0 > 50, `EF6 peak ${torn.peakY.toFixed(1)} from ${torn.y0.toFixed(1)}`);
-  check(torn.totaled && torn.form === 'cat', `EF6 totals on land hp=${torn.hp} form=${torn.form} landed=${torn.landed}`);
+  const ef0 = torn.levels[0], ef1 = torn.levels[1], ef2 = torn.levels[2], ef6 = torn.levels[6];
+  check(ef0.maxDxz > 2 && ef0.dy < 4, `EF0 nudge dxz=${ef0.maxDxz.toFixed(2)} dy=${ef0.dy.toFixed(2)}`);
+  check(ef1.caught && (ef1.dy > 0.8 || ef1.maxDxz > 4), `EF1 hop/slide dy=${ef1.dy.toFixed(2)} dxz=${ef1.maxDxz.toFixed(2)}`);
+  check(ef2.dy > 1.5, `EF2 lifts/hops dy=${ef2.dy.toFixed(2)}`);
+  check(torn.levels[3].dy > 3, `EF3 short hop dy=${torn.levels[3].dy.toFixed(2)}`);
+  check(torn.levels[4].dy > 6, `EF4 hop/flip dy=${torn.levels[4].dy.toFixed(2)}`);
+  check(torn.levels[5].caught && torn.levels[5].dy > 8, `EF5 capture dy=${torn.levels[5].dy.toFixed(2)}`);
+  check(ef6.caught, `EF6 capture caught=${ef6.caught} dy=${ef6.dy.toFixed(2)}`);
+  check(torn.flightN >= 8, `EF6 flight samples ${torn.flightN}`);
+  const expectDv = -(torn.G || 22) / 30;
+  check(Math.abs(torn.meanDv - expectDv) < 0.12, `parabola: mean Δvy=${torn.meanDv.toFixed(4)} expect ${expectDv.toFixed(4)}`);
+  check(torn.stdDv < 0.08, `no hover jitter stdΔvy=${torn.stdDv.toFixed(4)}`);
+  check(torn.dist > 50, `EF6 landing distance ${torn.dist.toFixed(1)} m`);
+  check(torn.end && torn.end.y >= torn.gy - 0.05, `car not below ground y=${torn.end && torn.end.y.toFixed(2)} gy=${torn.gy.toFixed(2)} ly=${torn.ly.toFixed(2)}`);
+  check(torn.hp < torn.startHp, `impact damage hp ${torn.hp} from ${torn.startHp} landed=${torn.landed}`);
 
   const snow = await page.evaluate(() => {
     const R = window.RC;
@@ -316,7 +333,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play11', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play12', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
