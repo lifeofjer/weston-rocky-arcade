@@ -1,6 +1,6 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play13';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play14';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -27,6 +27,7 @@ export function installRailCityControl(ctx){
     startRescue, getFormDrive, setFormDrive,
     getKitty, setKitty, simHost,
     groundY, landY, roofAt, pushOut, dust, thump, crashSnd, nudgeShake,
+    boom, shard, boomSnd, getTrain, derailTrain,
   } = ctx;
   const V3 = THREE.Vector3;
 
@@ -45,6 +46,10 @@ export function installRailCityControl(ctx){
     tornadoEf: 2,
   };
   let tornado = null;
+  let tankerShot = null;
+  let lastTankerBoomSeq = 0;
+  const TANKER_CHANCE = [0, 0.05, 0.28, 0.48, 0.72, 0.90, 0.98];
+  const BLAST_R = 22;
   const incidents = [];
   const debris = [];
   let rainPts = null;
@@ -168,6 +173,18 @@ export function installRailCityControl(ctx){
         life:inc.life, fire:!!inc.fire, player:!!inc.player,
       })),
       coins: coins|0,
+      tankerBoom: tankerShot && tankerShot.exploded ? {
+        x:+(tankerShot.lx||0).toFixed(1), z:+(tankerShot.lz||0).toFixed(1),
+        seq:tankerShot.seq|0, seed:tankerShot.seed|0,
+      } : null,
+      tankerFly: tankerShot && tankerShot.e && tankerShot.e.tankerFly && tankerShot.e.G ? {
+        x:+tankerShot.e.G.position.x.toFixed(2),
+        y:+tankerShot.e.G.position.y.toFixed(2),
+        z:+tankerShot.e.G.position.z.toFixed(2),
+        vy:+(tankerShot.e.vy||0).toFixed(2),
+        seed:tankerShot.seed|0,
+        near:!!tankerShot.near,
+      } : null,
     };
   }
 
@@ -190,6 +207,10 @@ export function installRailCityControl(ctx){
       placeTornado();
     } else if(tornado){
       stopTornado(true);
+    }
+    if(snap.tankerBoom && (snap.tankerBoom.seq|0) !== lastTankerBoomSeq){
+      lastTankerBoomSeq = snap.tankerBoom.seq|0;
+      explodeTankerAt(snap.tankerBoom.x, snap.tankerBoom.z, true);
     }
     paintPanel();
   }
@@ -788,6 +809,7 @@ export function installRailCityControl(ctx){
       tornado.mesh.rotation.y=tornado.mesh.userData.spin;
     }
     for(const e of ents) affectCar(e, dt, st);
+    tickTornadoTrain(dt);
     const kitty=getKitty && getKitty();
     if(kitty && kitty.visible && getForm()==='cat'){
       const dx=kitty.position.x-tornado.x, dz=kitty.position.z-tornado.z, d=Math.hypot(dx,dz);
@@ -819,6 +841,199 @@ export function installRailCityControl(ctx){
       d.g.rotation.x+=(d.vy||0)*dt*.15;
       d.g.rotation.y+=(d.vx||0)*dt*.2;
     }
+  }
+
+  function oilEnt(){
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr || !tr.parts) return null;
+    for(const p of tr.parts){ if(p.oil && p.ent) return p.ent; }
+    return null;
+  }
+
+  function tickTornadoTrain(dt){
+    if(!hostOk() || !tornado) return;
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr || !tr.parts) return;
+    const st=efStats(tornado.ef);
+    let nearest=Infinity;
+    for(const p of tr.parts){
+      const pos=p.ent && p.ent.G ? p.ent.G.position : p.c;
+      if(!pos) continue;
+      const d=Math.hypot(pos.x-tornado.x, pos.z-tornado.z);
+      if(d<nearest) nearest=d;
+    }
+    if(nearest>st.r) return;
+    const ef=tornado.ef|0;
+    if(ef<=1){
+      if(!tr.derailed){
+        tr.v=Math.max(3.5, tr.v*Math.pow(ef===0?0.55:0.28, dt||0.05));
+        tr.wobbleT=Math.max(tr.wobbleT||0, ef===0?1.4:2.4);
+      }
+      return;
+    }
+    if(!tr.derailed){
+      if(typeof derailTrain==='function') derailTrain({fromTornado:true, ef});
+      maybeThrowTanker(ef);
+      broadcast(true);
+    }
+  }
+
+  function maybeThrowTanker(ef){
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr || tr.tankerTried) return null;
+    tr.tankerTried=true;
+    const ch=TANKER_CHANCE[clamp(ef|0,0,6)];
+    if(Math.random()>ch) return null;
+    return throwTanker({ef, nearPlayer: Math.random()<0.30});
+  }
+
+  function throwTanker(opts={}){
+    if(tankerShot && tankerShot.e && tankerShot.e.tankerFly && !tankerShot.exploded) return tankerShot;
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr) return null;
+    if(!tr.derailed && typeof derailTrain==='function'){
+      derailTrain({fromTornado:true, ef:opts.ef!=null?opts.ef:6, quiet:!!opts.quiet});
+    }
+    const e=oilEnt();
+    if(!e || !e.G) return null;
+    const P=e.G.position;
+    const me=getMe && getMe();
+    const near = opts.nearPlayer!=null ? !!opts.nearPlayer : Math.random()<0.30;
+    let tx, tz;
+    if(opts.tx!=null && opts.tz!=null){ tx=+opts.tx; tz=+opts.tz; }
+    else if(near && me && me.G){
+      const ang=opts.ang!=null?opts.ang: Math.random()*Math.PI*2;
+      const dist=opts.dist!=null?opts.dist: lerp(5, 20, Math.random());
+      tx=me.G.position.x+Math.sin(ang)*dist;
+      tz=me.G.position.z+Math.cos(ang)*dist;
+    } else {
+      const ang=Math.random()*Math.PI*2;
+      const dist=lerp(28, 90, Math.random());
+      tx=P.x+Math.sin(ang)*dist;
+      tz=P.z+Math.cos(ang)*dist;
+    }
+    const gy=(typeof groundY==='function'?groundY(tx,tz):0)+(e.com||1.9);
+    const T=opts.T!=null?opts.T: lerp(2.1, 2.6, Math.random());
+    const vx=(tx-P.x)/T;
+    const vz=(tz-P.z)/T;
+    const vy=((gy-P.y)+0.5*GRAV*T*T)/T;
+    if(!e.v) e.v=new V3();
+    e.v.set(vx, 0, vz);
+    e.vy=vy;
+    e.tankerFly=true;
+    e.tornadoCaught=true;
+    e.air=true;
+    e.mode='tumble';
+    tankerShot={
+      e, seed:opts.seed!=null?(opts.seed|0):((Math.random()*1e9)|0),
+      near, exploded:false, seq:(tankerShot&&tankerShot.seq)||0,
+      vx, vy, vz, T, tx, tz, gy, t:0, lx:tx, lz:tz,
+    };
+    if(hostOk()) broadcast(true);
+    return tankerShot;
+  }
+
+  function integrateTanker(dt){
+    if(!tankerShot || tankerShot.exploded) return;
+    const e=tankerShot.e;
+    if(!e || !e.G || !e.tankerFly) return;
+    if(!hostOk()) return;
+    const P=e.G.position;
+    if(!e.v) e.v=new V3();
+    P.x+=(e.v.x||0)*dt;
+    P.z+=(e.v.z||0)*dt;
+    P.y+=(e.vy||0)*dt;
+    e.vy=(e.vy||0)-GRAV*dt;
+    tankerShot.t=(tankerShot.t||0)+dt;
+    e.G.rotation.x+=dt*1.35;
+    e.G.rotation.z+=dt*0.85;
+    const gy=(typeof groundY==='function'?groundY(P.x,P.z):0)+(e.com||1.9);
+    if(P.y<gy) P.y=gy;
+    if((e.vy||0)<=0 && P.y<=gy+0.25){
+      P.y=gy;
+      explodeTankerAt(P.x, P.z, false);
+    }
+  }
+
+  function explodeTankerAt(x, z, fromNet){
+    if(!fromNet && tankerShot && tankerShot.exploded) return;
+    if(!tankerShot) tankerShot={seq:0};
+    tankerShot.exploded=true;
+    tankerShot.lx=x; tankerShot.lz=z;
+    if(!fromNet) tankerShot.seq=(tankerShot.seq||0)+1;
+    lastTankerBoomSeq=tankerShot.seq|0;
+    const p=new V3(x, 1.2, z);
+    if(typeof boom==='function') boom(p, 16);
+    if(SMOKE){
+      for(let i=0;i<10;i++){
+        SMOKE.add(p.clone().add(new V3(rand(-1.2,1.2), rand(1.4,3.4), rand(-1.2,1.2))),
+          new V3(rand(-0.6,0.6), rand(4.2,7.5), rand(-0.6,0.6)),
+          pick([0x2a2a2a,0x3a3a3a,0x1c1c1c]), rand(1.6,2.5), rand(1.3,2.1), -0.45, 3.4);
+      }
+    }
+    if(typeof shard==='function'){
+      for(let i=0;i<8;i++){
+        shard(p.clone().add(new V3(rand(-1,1), rand(0.4,1.6), rand(-1,1))),
+          new V3(rand(-8,8), rand(4,12), rand(-8,8)),
+          pick([0x1a1a1a,0x3a2208,0xff5a00]), rand(0.18,0.42));
+      }
+    }
+    if(typeof boomSnd==='function') boomSnd();
+    else if(typeof crashSnd==='function') crashSnd(1, false);
+    if(typeof nudgeShake==='function') nudgeShake(0.72);
+    popup('TANKER EXPLOSION!<small>boom boom! fireball!</small>');
+    say('Tanker boom! Fire fire!');
+    const me=getMe && getMe();
+    if(me && me.G && !me.isTrain){
+      const d=Math.hypot(me.G.position.x-x, me.G.position.z-z);
+      if(d<BLAST_R){
+        const fall=1-d/BLAST_R;
+        const amt=d<4?100:lerp(12, 78, fall);
+        applyDamage(me, amt, 'tanker-blast');
+        if(!me.tornadoCaught){
+          const nx=(me.G.position.x-x)/(d||1), nz=(me.G.position.z-z)/(d||1);
+          if(!me.V) me.V=new V3();
+          me.V.x+=nx*18*fall;
+          me.V.z+=nz*18*fall;
+          me.vy=(me.vy||0)+3.2*fall;
+          me.air=true;
+        }
+      }
+    }
+    const e=tankerShot.e;
+    if(e && e.G){
+      e.tankerFly=false;
+      e.tornadoCaught=false;
+      e.mode='wreck';
+      e.vy=0;
+      if(e.v) e.v.set(0,0,0);
+      e.fire=Math.max(e.fire||0, 14);
+      const gy=(typeof groundY==='function'?groundY(x,z):0)+(e.com||1.9);
+      e.G.position.set(x, gy, z);
+    }
+    if(!fromNet && hostOk()){
+      startIncident(x, z, [], {fire:true, life:42});
+      broadcast(true);
+    }
+  }
+
+  function tankerState(){
+    const e=tankerShot && tankerShot.e;
+    const P=e && e.G && e.G.position;
+    return {
+      flying:!!(e && e.tankerFly),
+      exploded:!!(tankerShot && tankerShot.exploded),
+      x:P?P.x:null, y:P?P.y:null, z:P?P.z:null,
+      vy:e?e.vy:null,
+      landX:tankerShot?tankerShot.tx:null,
+      landZ:tankerShot?tankerShot.tz:null,
+      nearPlayer:!!(tankerShot && tankerShot.near),
+      seq:(tankerShot && tankerShot.seq)|0,
+    };
+  }
+
+  function resetTanker(){
+    tankerShot=null;
   }
 
   function spawnDebris(){
@@ -1171,6 +1386,7 @@ export function installRailCityControl(ctx){
 
   function preTick(dt){
     tickTornado(dt);
+    integrateTanker(dt);
   }
   function tick(dt){
     if(getMode && getMode()!=='play'){
@@ -1239,6 +1455,7 @@ export function installRailCityControl(ctx){
     openPanel, closePanel, togglePanel, paintPanel,
     setTraffic, setTrafficSpeed, setTrafficCrashes, setSnow, setRain,
     spawnTornado, stopTornado, preTick, efStats, GRAV, pickTornadoSpawn,
+    throwTanker, tankerState, resetTanker, explodeTankerAt, BLAST_R,
     get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,y:tornado.mesh?tornado.mesh.position.y:0,on:true}:null; },
     get incidents(){ return incidents.map(i=>({id:i.id,x:i.x,z:i.z,t:i.t,fire:i.fire,player:i.player,phase:i.phase,tow:!!i.responders.find(e=>e.id==='tow'), police:!!i.responders.find(e=>e.id==='police'), amb:!!i.responders.find(e=>e.id==='ambulance'), firetruck:!!i.responders.find(e=>e.id==='fire')})); },
     onAiCrash, forceAiCrash, startIncident,

@@ -68,8 +68,11 @@ function check(cond, msg) {
   const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play13/.test(html), 'City Control module + play13');
-  check(/rail-city-3d\.html\?v=play13/.test(idx), 'index card cache play13');
+  const cars = fs.readFileSync(path.join(root, 'games/arcade-cars.js'), 'utf8');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play14/.test(html), 'City Control module + play14');
+  check(/rail-city-3d\.html\?v=play14/.test(idx), 'index card cache play14');
+  check(/TRAIN DERAILED/.test(html) && /TANKER EXPLOSION/.test(ctrl), 'derail + tanker explosion toasts');
+  check(/kind==='oil'/.test(cars) && /letter\(g,'OIL'/.test(cars), 'generic OIL tanker car type');
   check(/tornadoCaught/.test(html) && /preTick/.test(ctrl) && /GRAV/.test(ctrl) && /launchCar/.test(ctrl), 'ballistic tornado skip ground clamp via preTick');
   check(/TORNADO NEARBY/.test(html) && /pickTornadoSpawn/.test(ctrl), 'far random spawn + nearby warning HUD');
   check(/police Volt Wedge/.test(idx), 'index card says Volt Wedge not Cybertruck');
@@ -88,7 +91,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play13', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play14', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -205,6 +208,8 @@ function collectPageErrs(pageErrs, prefix) {
   const torn = await page.evaluate(() => {
     const R = window.RC;
     if (R.endSlow) R.endSlow();
+    if (R.restoreTrain) R.restoreTrain();
+    R.setTrain(900, 8);
     const G = R.CTRL.GRAV;
     const levels = [];
     for (let ef = 0; ef <= 6; ef++) {
@@ -337,6 +342,106 @@ function collectPageErrs(pageErrs, prefix) {
   check(far.farHidden && far.nearShown && /TORNADO NEARBY/i.test(far.nearText),
     `nearby warning farHidden=${far.farHidden} nearShown=${far.nearShown}`);
 
+  const derail = await page.evaluate(() => {
+    const R = window.RC;
+    if (R.endSlow) R.endSlow();
+    R.stopTornado();
+    R.restoreTrain();
+    R.setTrain(40, 28);
+    R.sim(0.08);
+    const lead = R.train.lead;
+    R.spawnTornado(6, lead[0], lead[2]);
+    let derailed = false;
+    for (let i = 0; i < 90 && !derailed; i++) {
+      R.sim(1 / 30);
+      derailed = !!R.train.derailed;
+    }
+    R.stopTornado();
+    const afterEf6 = { derailed: R.train.derailed, oil: R.train.oil, lead: R.train.lead };
+
+    if (R.endSlow) R.endSlow();
+    R.buyWedge();
+    R.restoreTrain();
+    R.setTrain(80, 24);
+    R.sim(0.05);
+    R.derail({ fromTornado: true, ef: 6, quiet: true });
+    const G = R.CTRL.GRAV;
+    R.throwTanker({ nearPlayer: false, T: 2.4, tx: R.train.lead[0] + 40, tz: R.train.lead[2] + 10 });
+    const samples = [];
+    let exploded = false;
+    for (let i = 0; i < 240; i++) {
+      R.sim(1 / 30);
+      const t = R.tanker;
+      samples.push({ x: t.x, y: t.y, z: t.z, vy: t.vy, flying: t.flying, exploded: t.exploded });
+      if (t.exploded) { exploded = true; break; }
+    }
+    const flight = samples.filter(s => s.flying && s.vy != null);
+    const dvs = [];
+    for (let i = 1; i < flight.length; i++) dvs.push(flight[i].vy - flight[i - 1].vy);
+    const meanDv = dvs.length ? dvs.reduce((a, b) => a + b, 0) / dvs.length : 0;
+    const land = samples[samples.length - 1];
+    const gy = land && land.x != null && R.groundY ? R.groundY(land.x, land.z) : 0;
+    const parabola = { meanDv, expectDv: -(G || 22) / 30, flightN: flight.length, exploded, landY: land && land.y, gy, landX: land && land.x, landZ: land && land.z };
+
+    R.buyWedge();
+    if (R.endSlow) R.endSlow();
+    R.restoreTrain();
+    R.setTrain(120, 24);
+    R.setMe(20, -30, 0);
+    R.sim(0.05);
+    const meNear = { x: R.me.x, z: R.me.z, hp: R.health };
+    R.derail({ fromTornado: true, ef: 6, quiet: true });
+    R.throwTanker({ nearPlayer: true, dist: 12, ang: 0, T: 2.2 });
+    for (let i = 0; i < 240; i++) {
+      R.sim(1 / 30);
+      if (R.tanker.exploded) break;
+    }
+    const near = {
+      exploded: R.tanker.exploded,
+      landX: R.tanker.landX, landZ: R.tanker.landZ,
+      x: R.tanker.x, z: R.tanker.z,
+      d: Math.hypot((R.tanker.landX ?? R.tanker.x) - meNear.x, (R.tanker.landZ ?? R.tanker.z) - meNear.z),
+      hp: R.health, startHp: meNear.hp, dmg: meNear.hp - R.health,
+      firetruck: R.incidents.some(i => i.firetruck || i.fire),
+    };
+
+    R.buyWedge();
+    if (R.endSlow) R.endSlow();
+    R.restoreTrain();
+    R.setTrain(160, 24);
+    R.setMe(-220, -220, 0);
+    R.sim(0.05);
+    const meFar = { x: R.me.x, z: R.me.z, hp: R.health };
+    R.derail({ fromTornado: true, ef: 6, quiet: true });
+    const lead2 = R.train.lead;
+    R.throwTanker({ nearPlayer: false, T: 2.2, tx: lead2[0] + 30, tz: lead2[2] + 20 });
+    for (let i = 0; i < 240; i++) {
+      R.sim(1 / 30);
+      if (R.tanker.exploded) break;
+    }
+    const farP = {
+      exploded: R.tanker.exploded,
+      hp: R.health, startHp: meFar.hp,
+      d: Math.hypot((R.tanker.landX ?? R.tanker.x) - meFar.x, (R.tanker.landZ ?? R.tanker.z) - meFar.z),
+    };
+    R.stopTornado();
+    return { afterEf6, parabola, near, farP, oil: afterEf6.oil };
+  });
+  check(derail.afterEf6.derailed === true, 'EF6 funnel on train derails (derailed=true)');
+  check(derail.oil, 'train consist includes an oil tanker');
+  check(derail.parabola.flightN >= 8, `tanker flight samples ${derail.parabola.flightN}`);
+  check(Math.abs(derail.parabola.meanDv - derail.parabola.expectDv) < 0.16,
+    `tanker parabola mean Δvy=${derail.parabola.meanDv.toFixed(4)} expect ${derail.parabola.expectDv.toFixed(4)}`);
+  check(derail.parabola.exploded, 'tanker explodes at landing');
+  check(derail.parabola.landY != null && derail.parabola.landY >= derail.parabola.gy - 0.2,
+    `tanker lands on ground y=${derail.parabola.landY && derail.parabola.landY.toFixed(2)} gy=${derail.parabola.gy.toFixed(2)}`);
+  check(derail.near.exploded && derail.near.d <= 20,
+    `near-player throw lands ${derail.near.d && derail.near.d.toFixed(1)} m away`);
+  check(derail.near.dmg > 0, `near-player blast damage dmg=${derail.near.dmg} hp=${derail.near.hp}`);
+  check(derail.farP.exploded && derail.farP.hp === derail.farP.startHp,
+    `far player takes no blast damage hp=${derail.farP.hp} d=${derail.farP.d && derail.farP.d.toFixed(1)}`);
+  check(derail.near.firetruck, 'explosion dispatches a fire truck');
+
   const snow = await page.evaluate(() => {
     const R = window.RC;
     R.setSnow(true);
@@ -388,7 +493,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play13', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play14', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
