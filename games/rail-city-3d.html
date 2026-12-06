@@ -230,9 +230,9 @@ window.addEventListener('error', function(ev){ (window.RC_ERRS = window.RC_ERRS 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { installKit } from './rail-city-kit.js?v=play16'; // tabby-cat + shared world + per-type car LOD + guest collide
-import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play16';
-import { installRailCityControl } from './rail-city-control.js?v=play16';
+import { installKit } from './rail-city-kit.js?v=play17'; // tabby-cat + shared world + per-type car LOD + guest collide
+import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play17';
+import { installRailCityControl } from './rail-city-control.js?v=play17';
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3;
 const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -1027,10 +1027,10 @@ function updateTrain(dt){
     if(train.derailAt!==null){ const d=sMod(train.derailAt-train.s); if(d<2 || d>LEN-20){ train.derailAt=null; derail(); } } }
   else {
     train.dT+=dt;
-    let tankerUp=false;
-    for(const p of train.parts){ if(p.ent && p.ent.tankerFly) tankerUp=true; }
+    let flyerUp=false;
+    for(const p of train.parts){ if(p.ent && (p.ent.tankerFly || p.ent.trainFly)) flyerUp=true; }
     const wait=train.tornadoDerail?38:16;
-    if(train.dT>wait && !tankerUp) restoreTrain();
+    if(train.dT>wait && !flyerUp) restoreTrain();
   }
   if(train.wobbleT>0 && !train.derailed){
     train.wobbleT-=dt; train.wobblePh=(train.wobblePh||0)+dt*9;
@@ -1075,7 +1075,7 @@ function frontHit(e,p,rel,depth,wc){ const h=p.h, n=new V3(h.z,0,-h.x);
 function derail(opts={}){ if(train.derailed) return; if(opts.hitter) train.lastHitter=opts.hitter; train.derailed=true; train.dT=0; train.tornadoDerail=!!opts.fromTornado; train.derailEf=opts.ef!=null?opts.ef:4;
   const v=Math.max(train.v,14), side0=Math.random()<.5?-1:1;
   const ef=train.derailEf|0, fromT=!!opts.fromTornado;
-  const throwK=fromT?(ef<=3?0.32:ef<=4?0.85:1.4):1;
+  const throwK=fromT?(ef<=3?0.32:ef<=4?1.45:ef<=5?2.05:2.55):1;
   const tipSet=new Set();
   if(fromT && ef<=3){
     const idxs=train.parts.map((p,i)=>i).filter(i=>!train.parts[i].loco);
@@ -1087,12 +1087,16 @@ function derail(opts={}){ if(train.derailed) return; if(opts.hitter) train.lastH
     e.I=e.mass*(p.len*p.len+3.1*3.1+p.H*p.H)/14; const h=p.h, n=new V3(h.z,0,-h.x);
     const side=(i%2===0?side0:-side0)*(Math.random()<.2?-1:1);
     const tip=!fromT || ef>=4 || tipSet.has(i) || p.oil;
-    const sideAmt=tip?rand(2,5.5)*throwK*(.6+Math.min(i,4)*.18):rand(0.3,1.0);
-    e.v.copy(h).multiplyScalar(v*(i===0?.85:1)*(tip?1:0.12)*throwK).addScaledVector(n,side*sideAmt); e.v.y=tip?rand(1.5,4)*throwK:rand(0.15,0.55);
-    e.w.set(0,side*rand(.25,.75)*(i===0?.6:1)*(tip?1:0.25),0).addScaledVector(h,-side*rand(.3,1.3)*(tip?1:0.2)); p.ent=e; ents.push(e); });
+    const big=fromT && ef>=4;
+    const sideAmt=tip?rand(big?6:2, big?14:5.5)*throwK*(.6+Math.min(i,4)*.18):rand(0.3,1.0);
+    e.v.copy(h).multiplyScalar(v*(i===0?.85:1)*(tip?1:0.12)*throwK).addScaledVector(n,side*sideAmt); e.v.y=tip?rand(big?8:1.5, big?18:4)*throwK:rand(0.15,0.55);
+    e.w.set(0,side*rand(.25,.75)*(i===0?.6:1)*(tip?1:0.25),0).addScaledVector(h,-side*rand(big?1.2:.3, big?3.2:1.3)*(tip?1:0.2));
+    if(big){ e.w.x+=rand(-2.2,2.2); e.w.z+=rand(-2,2); }
+    p.ent=e; ents.push(e); });
   const lp=train.parts[0].ent.G.position; sparks(lp.clone().setY(1),fromT?28:60,train.parts[0].h); dust(lp,fromT?12:24); boom(lp.clone().addScaledVector(train.parts[0].h,10),fromT?12:20); crashSnd(1,false); trainHorn(1,[.6,.4]); shake=fromT?.55:.9;
   if(!fromT) startSlow(train.parts[0].ent,3.2,true);
-  if(!opts.quiet){ popup(fromT?'TRAIN DERAILED!<small>the tornado knocked the train off the tracks!</small>':'TRAIN DERAIL!<small>the train jumped the tracks!</small>'); say(pick(LINES.derail)); if(window.RC_KIT && window.RC_KIT.noteDerail) window.RC_KIT.noteDerail(); } }
+  if(!opts.quiet){ popup(fromT?'TRAIN DERAILED!<small>the tornado knocked the train off the tracks!</small>':'TRAIN DERAIL!<small>the train jumped the tracks!</small>'); say(pick(LINES.derail)); if(window.RC_KIT && window.RC_KIT.noteDerail) window.RC_KIT.noteDerail(); }
+  if(fromT && window.RC_CTRL && window.RC_CTRL.onTornadoDerail) window.RC_CTRL.onTornadoDerail(ef); }
 function restoreTrain(){ if(!train.derailed) return; for(const p of train.parts){ const e=p.ent; if(!e) continue; const i=ents.indexOf(e); if(i>=0) ents.splice(i,1); scene.add(p.g); scene.remove(e.G); p.ent=null; }
   train.derailed=false; train.lastHitter=''; train.tornadoDerail=false; train.wobbleT=0; train.tankerTried=false; if(window.RC_CTRL && window.RC_CTRL.resetTanker) window.RC_CTRL.resetTanker(); const X=nearestX(focus()); train.s=sMod(X.s-1100); train.v=train.cruise; placeTrain(); }
 function packTrain(){
@@ -1258,7 +1262,7 @@ function simStep(rdt){ const inTornado=me&&me.tornadoCaught; const dt=rdt*((slow
   trainHits();
   if(window.RC_CTRL) window.RC_CTRL.preTick(dt);
   for(const e of ents){ if(e.cd>0) e.cd-=dt; if(e.landCd>0) e.landCd-=dt;
-    if(e.tornadoCaught || e.tankerFly){ /* tornado / tanker arc owned by preTick */ }
+    if(e.tornadoCaught || e.tankerFly || e.trainFly){ /* tornado / tanker / flung-car arc owned by preTick */ }
     else if(e.mode==='drive') drivePlayer(e,dt); else if(e.mode==='ai' && host && !e.net) aiStep(e,dt); else if(e.mode==='tumble' && (host || e===me)){ rigidStep(e,dt/2); if(e.mode==='tumble') rigidStep(e,dt/2); }
     if(e.isTrain) continue; const P=e.G.position, dc=P.distanceTo(camera.position);
     const bars=e.g.userData.bars; if(bars && !e.inst){ const fl=Math.floor(performance.now()/160)%2; bars[0].emissiveIntensity=fl?5:.15; bars[1].emissiveIntensity=fl?.15:5; }

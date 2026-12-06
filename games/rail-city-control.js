@@ -1,6 +1,6 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play16';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play17';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -47,10 +47,13 @@ export function installRailCityControl(ctx){
     tornadoEf: 2,
   };
   let tornado = null;
-  let tankerShot = null;
+  let tankerShots = [];
   let lastTankerBoomSeq = 0;
-  const TANKER_CHANCE = [0, 0.05, 0.28, 0.48, 0.72, 0.90, 0.98];
-  const BLAST_R = 22;
+  const TANKER_CHANCE = [0, 0.05, 0.28, 0.48, 1, 1, 1];
+  const BLAST_R = 32;
+  const DERAIL_PAD = 36;
+  const NEAR_TANKER_CHANCE = 0.32;
+  const shockwaves = [];
   const incidents = [];
   const debris = [];
   let rainPts = null;
@@ -174,18 +177,11 @@ export function installRailCityControl(ctx){
         life:inc.life, fire:!!inc.fire, player:!!inc.player,
       })),
       coins: coins|0,
-      tankerBoom: tankerShot && tankerShot.exploded ? {
-        x:+(tankerShot.lx||0).toFixed(1), z:+(tankerShot.lz||0).toFixed(1),
-        seq:tankerShot.seq|0, seed:tankerShot.seed|0,
-      } : null,
-      tankerFly: tankerShot && tankerShot.e && tankerShot.e.tankerFly && tankerShot.e.G ? {
-        x:+tankerShot.e.G.position.x.toFixed(2),
-        y:+tankerShot.e.G.position.y.toFixed(2),
-        z:+tankerShot.e.G.position.z.toFixed(2),
-        vy:+(tankerShot.e.vy||0).toFixed(2),
-        seed:tankerShot.seed|0,
-        near:!!tankerShot.near,
-      } : null,
+      tankerBoom: packTankerBoom(),
+      tankerBooms: tankerShots.filter(s=>s.exploded).map(s=>({
+        x:+(s.lx||0).toFixed(1), z:+(s.lz||0).toFixed(1), seq:s.seq|0, seed:s.seed|0,
+      })),
+      tankerFly: packTankerFly(),
       cityCat: packCityCat(),
       traps: packTraps(),
     };
@@ -211,9 +207,13 @@ export function installRailCityControl(ctx){
     } else if(tornado){
       stopTornado(true);
     }
-    if(snap.tankerBoom && (snap.tankerBoom.seq|0) !== lastTankerBoomSeq){
-      lastTankerBoomSeq = snap.tankerBoom.seq|0;
-      explodeTankerAt(snap.tankerBoom.x, snap.tankerBoom.z, true);
+    const booms = (snap.tankerBooms && snap.tankerBooms.length) ? snap.tankerBooms
+      : (snap.tankerBoom ? [snap.tankerBoom] : []);
+    for(const b of booms){
+      if((b.seq|0) > lastTankerBoomSeq){
+        lastTankerBoomSeq = b.seq|0;
+        explodeTankerAt(b.x, b.z, true);
+      }
     }
     if(snap.cityCat) applyCityCatSnap(snap.cityCat);
     if(snap.traps) applyTrapsSnap(snap.traps);
@@ -848,11 +848,85 @@ export function installRailCityControl(ctx){
     }
   }
 
+  function trainPartPos(p){
+    return p && p.ent && p.ent.G ? p.ent.G.position : (p && p.c);
+  }
   function oilEnt(){
     const tr = typeof getTrain==='function' ? getTrain() : null;
     if(!tr || !tr.parts) return null;
     for(const p of tr.parts){ if(p.oil && p.ent) return p.ent; }
     return null;
+  }
+  function flyerBusy(e){
+    return !e || e.tankerFly || e.tankerUsed;
+  }
+  function pickTankerEnt(){
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr || !tr.parts) return null;
+    for(const p of tr.parts){
+      if(p.oil && p.ent && !flyerBusy(p.ent)) return p.ent;
+    }
+    let ox=0, oz=0;
+    if(tornado){ ox=tornado.x; oz=tornado.z; }
+    else {
+      const me=getMe && getMe();
+      if(me && me.G){ ox=me.G.position.x; oz=me.G.position.z; }
+    }
+    let best=null, bestD=Infinity;
+    for(const p of tr.parts){
+      const e=p.ent;
+      if(!e || !e.G || flyerBusy(e) || e.trainFly) continue;
+      const d=Math.hypot(e.G.position.x-ox, e.G.position.z-oz);
+      if(d<bestD){ bestD=d; best=e; }
+    }
+    if(best){
+      best.oil=true;
+      if(best.part) best.part.oil=true;
+      best.def=Object.assign({}, best.def||{}, {name:'OIL TANKER'});
+    }
+    return best;
+  }
+  function packTankerBoom(){
+    const s=tankerShots.filter(x=>x.exploded).pop();
+    return s ? { x:+(s.lx||0).toFixed(1), z:+(s.lz||0).toFixed(1), seq:s.seq|0, seed:s.seed|0 } : null;
+  }
+  function packTankerFly(){
+    const s=tankerShots.find(x=>x.e && x.e.tankerFly && x.e.G && !x.exploded);
+    if(!s) return null;
+    return {
+      x:+s.e.G.position.x.toFixed(2), y:+s.e.G.position.y.toFixed(2), z:+s.e.G.position.z.toFixed(2),
+      vy:+(s.e.vy||0).toFixed(2), seed:s.seed|0, near:!!s.near,
+    };
+  }
+  function primaryShot(){
+    const oil=oilEnt();
+    const byOil=oil && tankerShots.find(s=>s.e===oil);
+    if(byOil && ((byOil.e && byOil.e.tankerFly && !byOil.exploded) || byOil.exploded)) return byOil;
+    return tankerShots.find(s=>s.e && s.e.tankerFly && !s.exploded)
+      || tankerShots.find(s=>s.exploded)
+      || tankerShots[tankerShots.length-1]
+      || null;
+  }
+  function segDist(ax,az,bx,bz,px,pz){
+    const dx=bx-ax, dz=bz-az, len=dx*dx+dz*dz;
+    if(len<1e-6) return Math.hypot(px-ax, pz-az);
+    let t=((px-ax)*dx+(pz-az)*dz)/len;
+    t=clamp(t,0,1);
+    return Math.hypot(px-(ax+dx*t), pz-(az+dz*t));
+  }
+  function tornadoHitsTrain(tr, r, prev){
+    const TRACK=RZ!=null?RZ:30;
+    let minX=Infinity, maxX=-Infinity, hit=false;
+    for(const p of tr.parts){
+      const pos=trainPartPos(p);
+      if(!pos) continue;
+      minX=Math.min(minX, pos.x); maxX=Math.max(maxX, pos.x);
+      if(Math.hypot(pos.x-tornado.x, pos.z-tornado.z)<=r) hit=true;
+      if(prev && segDist(prev.x, prev.z, tornado.x, tornado.z, pos.x, pos.z)<=r) hit=true;
+    }
+    if(!hit && Math.abs(tornado.z-TRACK)<=r && tornado.x>=minX-r && tornado.x<=maxX+r) hit=true;
+    if(!hit && prev && Math.abs(prev.z-TRACK)<=r && prev.x>=minX-r && prev.x<=maxX+r) hit=true;
+    return hit;
   }
 
   function tickTornadoTrain(dt){
@@ -860,14 +934,11 @@ export function installRailCityControl(ctx){
     const tr = typeof getTrain==='function' ? getTrain() : null;
     if(!tr || !tr.parts) return;
     const st=efStats(tornado.ef);
-    let nearest=Infinity;
-    for(const p of tr.parts){
-      const pos=p.ent && p.ent.G ? p.ent.G.position : p.c;
-      if(!pos) continue;
-      const d=Math.hypot(pos.x-tornado.x, pos.z-tornado.z);
-      if(d<nearest) nearest=d;
-    }
-    if(nearest>st.r) return;
+    const r=st.r+DERAIL_PAD;
+    const prev=tornado._px!=null ? {x:tornado._px, z:tornado._pz} : null;
+    const hit=tornadoHitsTrain(tr, r, prev);
+    tornado._px=tornado.x; tornado._pz=tornado.z;
+    if(!hit) return;
     const ef=tornado.ef|0;
     if(ef<=1){
       if(!tr.derailed){
@@ -878,32 +949,77 @@ export function installRailCityControl(ctx){
     }
     if(!tr.derailed){
       if(typeof derailTrain==='function') derailTrain({fromTornado:true, ef});
-      maybeThrowTanker(ef);
       broadcast(true);
     }
   }
 
-  function maybeThrowTanker(ef){
+  function tankerThrowCount(ef){
+    const e=ef|0;
+    if(e>=6) return Math.random()<0.78 ? 2 : 1;
+    if(e>=5) return Math.random()<0.58 ? 2 : 1;
+    if(e>=4) return 1;
+    return Math.random()<(TANKER_CHANCE[clamp(e,0,6)]||0) ? 1 : 0;
+  }
+  function onTornadoDerail(ef){
     const tr = typeof getTrain==='function' ? getTrain() : null;
-    if(!tr || tr.tankerTried) return null;
+    if(!tr || tr.tankerTried) return;
     tr.tankerTried=true;
-    const ch=TANKER_CHANCE[clamp(ef|0,0,6)];
-    if(Math.random()>ch) return null;
-    return throwTanker({ef, nearPlayer: Math.random()<0.30});
+    const n=tankerThrowCount(ef);
+    for(let i=0;i<n;i++) throwTanker({ef, nearPlayer: Math.random()<NEAR_TANKER_CHANCE});
+    scatterTrainCars(ef);
+  }
+  function scatterTrainCars(ef){
+    if((ef|0)<4) return 0;
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr || !tr.parts) return 0;
+    const want=ef>=6 ? 8 : ef>=5 ? 6 : 5;
+    const cands=tr.parts.map(p=>p.ent).filter(e=>e && e.G && !e.tankerFly && !e.oil);
+    for(let i=cands.length-1;i>0;i--){
+      const j=(Math.random()*(i+1))|0;
+      const tmp=cands[i]; cands[i]=cands[j]; cands[j]=tmp;
+    }
+    let n=0;
+    for(const e of cands){
+      if(n>=want) break;
+      launchTrainCar(e, ef);
+      n++;
+    }
+    return n;
+  }
+  function launchTrainCar(e, ef){
+    if(!e || !e.G) return;
+    const P=e.G.position;
+    const ang=Math.random()*Math.PI*2;
+    const dist=lerp(ef>=6?28:18, ef>=6?95:70, Math.random());
+    const tx=P.x+Math.sin(ang)*dist, tz=P.z+Math.cos(ang)*dist;
+    const gy=(typeof groundY==='function'?groundY(tx,tz):0)+(e.com||1.9);
+    const T=lerp(1.55, 2.55, Math.random());
+    const vx=(tx-P.x)/T, vz=(tz-P.z)/T;
+    const vy=((gy-P.y)+0.5*GRAV*T*T)/T;
+    if(!e.v) e.v=new V3();
+    e.v.set(vx, 0, vz);
+    e.vy=vy;
+    e.trainFly=true;
+    e.air=true;
+    e.mode='tumble';
+    if(!e.w) e.w=new V3();
+    e.w.set(rand(-2.8,2.8), rand(-3.6,3.6), rand(-2.5,2.5));
+    e.flySpin=new V3(rand(-3.1,3.1), rand(-3.8,3.8), rand(-2.8,2.8));
   }
 
   function throwTanker(opts={}){
-    if(tankerShot && tankerShot.e && tankerShot.e.tankerFly && !tankerShot.exploded) return tankerShot;
     const tr = typeof getTrain==='function' ? getTrain() : null;
     if(!tr) return null;
     if(!tr.derailed && typeof derailTrain==='function'){
       derailTrain({fromTornado:true, ef:opts.ef!=null?opts.ef:6, quiet:!!opts.quiet});
     }
-    const e=oilEnt();
+    const retarget=opts.tx!=null || opts.tz!=null || opts.T!=null;
+    const e=retarget ? (oilEnt() || pickTankerEnt()) : pickTankerEnt();
     if(!e || !e.G) return null;
+    tankerShots=tankerShots.filter(s=>s.e!==e);
     const P=e.G.position;
     const me=getMe && getMe();
-    const near = opts.nearPlayer!=null ? !!opts.nearPlayer : Math.random()<0.30;
+    const near = opts.nearPlayer!=null ? !!opts.nearPlayer : Math.random()<NEAR_TANKER_CHANCE;
     let tx, tz;
     if(opts.tx!=null && opts.tz!=null){ tx=+opts.tx; tz=+opts.tz; }
     else if(near && me && me.G){
@@ -926,119 +1042,207 @@ export function installRailCityControl(ctx){
     e.v.set(vx, 0, vz);
     e.vy=vy;
     e.tankerFly=true;
+    e.tankerUsed=true;
+    e.trainFly=false;
     e.tornadoCaught=true;
+    e.oil=true;
     e.air=true;
     e.mode='tumble';
-    tankerShot={
+    e.flySpin=new V3(rand(-2.2,2.2), rand(-2.8,2.8), rand(-1.8,1.8));
+    const shot={
       e, seed:opts.seed!=null?(opts.seed|0):((Math.random()*1e9)|0),
-      near, exploded:false, seq:(tankerShot&&tankerShot.seq)||0,
+      near, exploded:false, seq:lastTankerBoomSeq|0,
       vx, vy, vz, T, tx, tz, gy, t:0, lx:tx, lz:tz,
     };
+    tankerShots.push(shot);
     if(hostOk()) broadcast(true);
-    return tankerShot;
+    return shot;
   }
 
   function integrateTanker(dt){
-    if(!tankerShot || tankerShot.exploded) return;
-    const e=tankerShot.e;
-    if(!e || !e.G || !e.tankerFly) return;
+    tickShockwaves(dt);
     if(!hostOk()) return;
+    for(const s of tankerShots){
+      if(!s.exploded) integrateOneFlyer(s.e, s, dt, true);
+    }
+    const tr = typeof getTrain==='function' ? getTrain() : null;
+    if(!tr || !tr.parts) return;
+    for(const p of tr.parts){
+      const e=p.ent;
+      if(e && e.trainFly && !e.tankerFly) integrateOneFlyer(e, null, dt, false);
+    }
+  }
+  function integrateOneFlyer(e, shot, dt, isOil){
+    if(!e || !e.G) return;
     const P=e.G.position;
     if(!e.v) e.v=new V3();
     P.x+=(e.v.x||0)*dt;
     P.z+=(e.v.z||0)*dt;
     P.y+=(e.vy||0)*dt;
     e.vy=(e.vy||0)-GRAV*dt;
-    tankerShot.t=(tankerShot.t||0)+dt;
-    e.G.rotation.x+=dt*1.35;
-    e.G.rotation.z+=dt*0.85;
+    if(shot) shot.t=(shot.t||0)+dt;
+    if(e.flySpin){
+      e.G.rotation.x+=e.flySpin.x*dt;
+      e.G.rotation.y+=e.flySpin.y*dt;
+      e.G.rotation.z+=e.flySpin.z*dt;
+    } else {
+      e.G.rotation.x+=dt*1.35;
+      e.G.rotation.z+=dt*0.85;
+    }
     const gy=(typeof groundY==='function'?groundY(P.x,P.z):0)+(e.com||1.9);
     if(P.y<gy) P.y=gy;
     if((e.vy||0)<=0 && P.y<=gy+0.25){
       P.y=gy;
-      explodeTankerAt(P.x, P.z, false);
+      if(isOil) explodeTankerAt(P.x, P.z, false, shot);
+      else {
+        e.trainFly=false;
+        e.mode='tumble';
+        e.vy=0;
+        if(e.v) e.v.set(rand(-4,4), rand(0.5,2.4), rand(-4,4));
+      }
     }
   }
 
-  function explodeTankerAt(x, z, fromNet){
-    if(!fromNet && tankerShot && tankerShot.exploded) return;
-    if(!tankerShot) tankerShot={seq:0};
-    tankerShot.exploded=true;
-    tankerShot.lx=x; tankerShot.lz=z;
-    if(!fromNet) tankerShot.seq=(tankerShot.seq||0)+1;
-    lastTankerBoomSeq=tankerShot.seq|0;
-    const p=new V3(x, 1.2, z);
-    if(typeof boom==='function') boom(p, 16);
+  function spawnMegaBoom(x, z){
+    const p=new V3(x, 1.4, z);
+    if(typeof boom==='function') boom(p, 42);
+    if(FIRE){
+      for(let i=0;i<22;i++){
+        FIRE.add(p.clone().add(new V3(rand(-2.4,2.4), rand(0.4,2.8), rand(-2.4,2.4))),
+          new V3(rand(-6,6), rand(5,14), rand(-6,6)),
+          pick([0xff5a00,0xffa000,0xffd040,0xff3000,0xffffff]), rand(.5,1.2), rand(.7,1.5), -2, 2.4);
+      }
+    }
     if(SMOKE){
-      for(let i=0;i<10;i++){
-        SMOKE.add(p.clone().add(new V3(rand(-1.2,1.2), rand(1.4,3.4), rand(-1.2,1.2))),
-          new V3(rand(-0.6,0.6), rand(4.2,7.5), rand(-0.6,0.6)),
-          pick([0x2a2a2a,0x3a3a3a,0x1c1c1c]), rand(1.6,2.5), rand(1.3,2.1), -0.45, 3.4);
+      for(let i=0;i<22;i++){
+        SMOKE.add(p.clone().add(new V3(rand(-1.6,1.6), rand(1.2,4.2), rand(-1.6,1.6))),
+          new V3(rand(-0.8,0.8), rand(6.5,12), rand(-0.8,0.8)),
+          pick([0x1c1c1c,0x2a2a2a,0x3a3a3a,0x4a4038]), rand(2.2,3.6), rand(1.8,3.2), -0.35, 4.2);
       }
     }
     if(typeof shard==='function'){
-      for(let i=0;i<8;i++){
-        shard(p.clone().add(new V3(rand(-1,1), rand(0.4,1.6), rand(-1,1))),
-          new V3(rand(-8,8), rand(4,12), rand(-8,8)),
-          pick([0x1a1a1a,0x3a2208,0xff5a00]), rand(0.18,0.42));
+      for(let i=0;i<16;i++){
+        shard(p.clone().add(new V3(rand(-1.4,1.4), rand(0.4,2.2), rand(-1.4,1.4))),
+          new V3(rand(-12,12), rand(6,18), rand(-12,12)),
+          pick([0x1a1a1a,0x3a2208,0xff5a00,0xffc000]), rand(0.22,0.55));
       }
     }
+    const ringGeo=new THREE.RingGeometry(0.8, 2.2, 32);
+    ringGeo.rotateX(-Math.PI/2);
+    const ring=new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+      color:0xffe060, transparent:true, opacity:0.9, side:THREE.DoubleSide, depthWrite:false,
+    }));
+    ring.position.set(x, 0.35, z);
+    scene.add(ring);
+    const ball=new THREE.Mesh(
+      new THREE.SphereGeometry(2.4, 12, 10),
+      new THREE.MeshBasicMaterial({color:0xff7a18, transparent:true, opacity:0.88, depthWrite:false})
+    );
+    ball.position.set(x, 2.6, z);
+    scene.add(ball);
+    shockwaves.push({ring, ball, t:0, life:0.95, x, z});
+  }
+  function tickShockwaves(dt){
+    for(let i=shockwaves.length-1;i>=0;i--){
+      const s=shockwaves[i];
+      s.t+=dt;
+      const k=clamp(s.t/s.life,0,1);
+      if(s.ring){
+        const sc=1+k*18;
+        s.ring.scale.set(sc,1,sc);
+        s.ring.material.opacity=0.9*(1-k);
+      }
+      if(s.ball){
+        const sc=1+k*4.5;
+        s.ball.scale.setScalar(sc);
+        s.ball.material.opacity=0.88*(1-k);
+        s.ball.position.y=2.6+k*6;
+      }
+      if(k>=1){
+        if(s.ring){ scene.remove(s.ring); if(s.ring.geometry) s.ring.geometry.dispose(); if(s.ring.material) s.ring.material.dispose(); }
+        if(s.ball){ scene.remove(s.ball); if(s.ball.geometry) s.ball.geometry.dispose(); if(s.ball.material) s.ball.material.dispose(); }
+        shockwaves.splice(i,1);
+      }
+    }
+  }
+
+  function explodeTankerAt(x, z, fromNet, shot){
+    shot = shot || tankerShots.find(s=>!s.exploded && s.e && s.e.tankerFly) || tankerShots[tankerShots.length-1];
+    if(!fromNet && shot && shot.exploded) return;
+    if(!shot){
+      shot={seq:lastTankerBoomSeq|0, exploded:false};
+      tankerShots.push(shot);
+    }
+    shot.exploded=true;
+    shot.lx=x; shot.lz=z;
+    if(!fromNet) shot.seq=(lastTankerBoomSeq|0)+1;
+    lastTankerBoomSeq=shot.seq|0;
+    spawnMegaBoom(x, z);
     if(typeof boomSnd==='function') boomSnd();
     else if(typeof crashSnd==='function') crashSnd(1, false);
-    if(typeof nudgeShake==='function') nudgeShake(0.72);
-    popup('TANKER EXPLOSION!<small>boom boom! fireball!</small>');
-    say('Tanker boom! Fire fire!');
     const me=getMe && getMe();
-    if(me && me.G && !me.isTrain){
+    let shakeAmt=0.55;
+    if(me && me.G){
+      const d=Math.hypot(me.G.position.x-x, me.G.position.z-z);
+      if(d<90) shakeAmt=lerp(1.65, 0.38, clamp(d/90,0,1));
+    }
+    if(typeof nudgeShake==='function') nudgeShake(shakeAmt);
+    popup('MEGA TANKER BOOM!<small>shockwave · fireball · smoke!</small>');
+    say('Tanker explosion! Mega boom! Fireball!');
+    if(me && me.G && !me.isTrain && getForm()==='car'){
       const d=Math.hypot(me.G.position.x-x, me.G.position.z-z);
       if(d<BLAST_R){
         const fall=1-d/BLAST_R;
-        const amt=d<4?100:lerp(12, 78, fall);
+        const amt=d<4?100:lerp(12, 82, fall);
         applyDamage(me, amt, 'tanker-blast');
         if(!me.tornadoCaught){
           const nx=(me.G.position.x-x)/(d||1), nz=(me.G.position.z-z)/(d||1);
           if(!me.V) me.V=new V3();
-          me.V.x+=nx*18*fall;
-          me.V.z+=nz*18*fall;
-          me.vy=(me.vy||0)+3.2*fall;
+          me.V.x+=nx*22*fall;
+          me.V.z+=nz*22*fall;
+          me.vy=(me.vy||0)+4.2*fall;
           me.air=true;
         }
       }
     }
-    const e=tankerShot.e;
+    const e=shot.e;
     if(e && e.G){
       e.tankerFly=false;
+      e.trainFly=false;
       e.tornadoCaught=false;
       e.mode='wreck';
       e.vy=0;
       if(e.v) e.v.set(0,0,0);
-      e.fire=Math.max(e.fire||0, 14);
+      e.fire=Math.max(e.fire||0, 16);
       const gy=(typeof groundY==='function'?groundY(x,z):0)+(e.com||1.9);
       e.G.position.set(x, gy, z);
     }
     if(!fromNet && hostOk()){
-      startIncident(x, z, [], {fire:true, life:42});
+      startIncident(x, z, [], {fire:true, life:42, quiet:true});
       broadcast(true);
     }
   }
 
   function tankerState(){
-    const e=tankerShot && tankerShot.e;
+    const s=primaryShot();
+    const e=s && s.e;
     const P=e && e.G && e.G.position;
     return {
-      flying:!!(e && e.tankerFly),
-      exploded:!!(tankerShot && tankerShot.exploded),
+      flying:!!(e && e.tankerFly && s && !s.exploded),
+      exploded:!!(s && s.exploded),
       x:P?P.x:null, y:P?P.y:null, z:P?P.z:null,
       vy:e?e.vy:null,
-      landX:tankerShot?tankerShot.tx:null,
-      landZ:tankerShot?tankerShot.tz:null,
-      nearPlayer:!!(tankerShot && tankerShot.near),
-      seq:(tankerShot && tankerShot.seq)|0,
+      landX:s?s.tx:null,
+      landZ:s?s.tz:null,
+      nearPlayer:!!(s && s.near),
+      seq:(s && s.seq)|0,
+      count:tankerShots.length,
+      flyingN:tankerShots.filter(q=>q.e && q.e.tankerFly && !q.exploded).length,
     };
   }
 
   function resetTanker(){
-    tankerShot=null;
+    tankerShots=[];
   }
 
   const CAT_MARK_R = 80;
@@ -1791,11 +1995,13 @@ export function installRailCityControl(ctx){
     }
     const inc={id:nextInc++, x, z, t:0, life, fire, player, wrecks:wrecks||[], responders:list, phase:'go', towed:false};
     incidents.push(inc);
-    if(fire){
-      popup('FIRE! Help is coming<small>trucks follow the roads</small>');
-      say('Crash! Police, fire friends, ambulance, and a tow truck are on the way!');
-    } else {
-      popup('CRASH! Help is coming<small>police · ambulance · tow</small>');
+    if(!opts.quiet){
+      if(fire){
+        popup('FIRE! Help is coming<small>trucks follow the roads</small>');
+        say('Crash! Police, fire friends, ambulance, and a tow truck are on the way!');
+      } else {
+        popup('CRASH! Help is coming<small>police · ambulance · tow</small>');
+      }
     }
     return inc;
   }
@@ -2182,6 +2388,7 @@ export function installRailCityControl(ctx){
     setTraffic, setTrafficSpeed, setTrafficCrashes, setSnow, setRain,
     spawnTornado, stopTornado, preTick, efStats, GRAV, pickTornadoSpawn,
     throwTanker, tankerState, resetTanker, explodeTankerAt, BLAST_R,
+    onTornadoDerail, scatterTrainCars, pickTankerEnt, tankerThrowCount,
     pickUpCat, dropCat, toggleCityCat, setCityCat, cityCatState, cityCatOp,
     get cityCat(){ return cityCatState(); },
     trapDrive, trapsState, armTrap, setTrap, triggerTrap, trapOp,
