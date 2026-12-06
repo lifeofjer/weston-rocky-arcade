@@ -69,8 +69,10 @@ function check(cond, msg) {
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
   const cars = fs.readFileSync(path.join(root, 'games/arcade-cars.js'), 'utf8');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play15/.test(html), 'City Control module + play15');
-  check(/rail-city-3d\.html\?v=play15/.test(idx), 'index card cache play15');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play16/.test(html), 'City Control module + play16');
+  check(/rail-city-3d\.html\?v=play16/.test(idx), 'index card cache play16');
+  check(/SNAP!/.test(ctrl) && /BREAK FREE!/.test(ctrl) && /trapDrive/.test(ctrl), 'mouse trap SNAP + BREAK FREE');
+  check(/kind === 'trap'/.test(kit), 'Play Together trap host event');
   check(/CAT ON BOARD/.test(html) && /PICK UP/.test(html) && /padPick/.test(html), 'cat HUD + iPad PICK UP');
   check(/KITTY GOT TOSSED/.test(ctrl) && /SAVED THE CAT/.test(ctrl) && /toggleCityCat/.test(ctrl), 'cat pickup + tornado toss');
   check(/kind === 'cityCat'/.test(kit), 'Play Together cityCat host event');
@@ -94,7 +96,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play15', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play16', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -521,6 +523,91 @@ function collectPageErrs(pageErrs, prefix) {
   check(kitty.carriedAfter && kitty.carriedAfter.carried === true && kitty.carriedAfter.phase !== 'flight' && kitty.carriedAfter.phase !== 'capture',
     `carried cat stays in car (not tossed separately) phase=${kitty.carriedAfter && kitty.carriedAfter.phase}`);
 
+  const traps = await page.evaluate(() => {
+    const R = window.RC;
+    if (R.endSlow) R.endSlow();
+    R.stopTornado();
+    R.buyWedge();
+    R.setTraffic(0);
+    R.setTrafficCrashes(false);
+    const list = R.traps || [];
+    const spawnD = list.map(t => Math.hypot(t.x + 3.3, t.z + 45));
+    const xs = [-420, -240, -120, 0, 120, 240, 420];
+    const onXing = list.filter(t => Math.abs(t.z - 30) < 16 && xs.some(c => Math.abs(t.x - c) < 16));
+    const t0 = list[0];
+    R.armTrap(t0.id);
+    R.setMe(t0.x, t0.z, 0);
+    R.sim(0.1);
+    const snapPop = (document.getElementById('pop') || {}).innerHTML || '';
+    const afterSnap = {
+      stuck: !!(R.me && R.me.stuck),
+      trapT: R.me && R.me.trapT,
+      sprung: !!(R.traps.find(t => t.id === t0.id) || {}).sprung,
+      hp: R.health, pop: snapPop, totaled: R.totaled,
+    };
+    let popAtFree = '';
+    for (let i = 0; i < 90; i++) {
+      R.sim(1 / 30);
+      if (R.me && !R.me.stuck && !popAtFree) popAtFree = (document.getElementById('pop') || {}).innerHTML || '';
+    }
+    const afterWait = {
+      stuck: !!(R.me && R.me.stuck),
+      pop: popAtFree,
+      immune: R.me && R.me.immune,
+      sprung: !!(R.traps.find(t => t.id === t0.id) || {}).sprung,
+    };
+    R.sim(0.5);
+    const duringImmune = { stuck: !!(R.me && R.me.stuck) };
+    R.setMe(t0.x + 90, t0.z + 90, 0);
+    for (let i = 0; i < 630; i++) R.sim(1 / 30);
+    const rearmed = R.traps.find(t => t.id === t0.id);
+
+    R.buyWedge();
+    if (R.endSlow) R.endSlow();
+    R.applyDamage(87, 'test');
+    const hpLow = R.health;
+    R.armTrap(t0.id);
+    R.setTrap(t0.id, 50, -80);
+    R.setMe(50, -80, 0);
+    R.sim(0.12);
+    const cap = { hpBefore: hpLow, hp: R.health, totaled: R.totaled, form: R.form, stuck: !!(R.me && R.me.stuck) };
+
+    R.buyWedge();
+    if (R.endSlow) R.endSlow();
+    R.armTrap(t0.id);
+    R.setTrap(t0.id, -50, -90);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+    R.setMe(-50, -90, 0);
+    R.sim(0.08);
+    const mash0 = R.me && R.me.trapT;
+    R.sim(1.05);
+    const mash1 = { stuck: !!(R.me && R.me.stuck), trapT: R.me && R.me.trapT, pop: (document.getElementById('pop') || {}).innerHTML || '' };
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
+
+    R.hopOut();
+    R.armTrap(t0.id);
+    R.setTrap(t0.id, R.me.x, R.me.z);
+    R.sim(0.12);
+    const asCat = { form: R.form, stuck: !!(R.me && R.me.stuck), sprung: !!(R.traps.find(t => t.id === t0.id) || {}).sprung };
+
+    return { n: list.length, spawnMin: Math.min(...spawnD), onXing: onXing.length, afterSnap, afterWait, duringImmune, rearmed, cap, mash0, mash1, asCat };
+  });
+  check(traps.n >= 8 && traps.n <= 12, `trap count ${traps.n} in 8–12`);
+  check(traps.spawnMin > 40, `traps not on spawn minD=${traps.spawnMin && traps.spawnMin.toFixed(1)}`);
+  check(traps.onXing === 0, 'traps not on train crossings');
+  check(traps.afterSnap.stuck && traps.afterSnap.sprung, `drive over trap sticks the car trapT=${traps.afterSnap.trapT}`);
+  check(/SNAP!/.test(traps.afterSnap.pop), 'SNAP! toast on trigger');
+  check(traps.afterSnap.hp < 100 && traps.afterSnap.hp >= 12 && !traps.afterSnap.totaled,
+    `light trap damage hp=${traps.afterSnap.hp} not totaled`);
+  check(!traps.afterWait.stuck, 'stuck timer releases after ~1.8s');
+  check(/BREAK FREE!/.test(traps.afterWait.pop), 'BREAK FREE! toast on release');
+  check(!traps.duringImmune.stuck, 'brief immunity after escaping');
+  check(traps.rearmed && traps.rearmed.armed && !traps.rearmed.sprung, `trap re-arms after ~20s sprung=${traps.rearmed && traps.rearmed.sprung}`);
+  check(traps.cap.hpBefore <= 15 && traps.cap.hp >= 12 && !traps.cap.totaled && traps.cap.form === 'car',
+    `damage cap hp ${traps.cap.hpBefore}→${traps.cap.hp} totaled=${traps.cap.totaled}`);
+  check(!traps.mash1.stuck, `mashing gas breaks free faster mash0=${traps.mash0}`);
+  check(traps.asCat.form === 'cat' && !traps.asCat.stuck && !traps.asCat.sprung, 'hop-out cat ignores traps');
+
   const snow = await page.evaluate(() => {
     const R = window.RC;
     R.setSnow(true);
@@ -572,7 +659,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play15', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play16', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
