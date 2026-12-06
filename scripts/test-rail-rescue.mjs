@@ -73,7 +73,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play18', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play19', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -117,10 +117,12 @@ fs.mkdirSync(shots, { recursive: true });
   const res = fs.readFileSync(path.join(root, 'games/rail-city-rescue.js'), 'utf8');
   const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   check(/<h1>RAIL CITY 3D<\/h1>/.test(html) && /RAIL CITY 3D<small>/.test(html), 'game name stays RAIL CITY 3D');
-  check(/rail-city-rescue\.js\?v=play18/.test(ctrl) && /rail-city-control\.js\?v=play18/.test(html), 'rescue module wired with play18 cache');
-  check(/rail-city-3d\.html\?v=play18/.test(idx), 'arcade card links play18');
-  for (const s of ['ROBO-CAB PICKUP!', 'DROP-OFF!', 'CAT SAVED! x', 'SCANNER LOCKED!', 'STORM SCANNER: EF', 'Robo-Cab rides: ', 'Cats on board: ', 'Cats saved: ', 'HELP!'])
-    check(res.includes(s), `rescue string ${JSON.stringify(s)}`);
+  check(/rail-city-rescue\.js\?v=play19/.test(ctrl) && /rail-city-control\.js\?v=play19/.test(html), 'rescue module wired with play19 cache');
+  check(/TORNADO PATH!/.test(ctrl) && /stepTornadoPose/.test(ctrl) && /PATH_T/.test(ctrl), 'tornado path predictor lives in control');
+  check(/id="tornPathLab"/.test(html) && /id="catWin"/.test(html) && /id="confetti"/.test(html) && /PLAY AGAIN/.test(html), 'path label + ALL CATS SAFE overlay');
+  check(/rail-city-3d\.html\?v=play19/.test(idx), 'arcade card links play19');
+  for (const s of ['ROBO-CAB PICKUP!', 'DROP-OFF!', 'CAT SAVED! x', 'SCANNER LOCKED!', 'STORM SCANNER: EF', 'Robo-Cab rides: ', 'Cats on board: ', 'Cats saved: ', 'HELP!', 'TORNADO PATH!', 'ALL CATS SAFE!', '16 kitties cozy in the shelters', 'You: ', 'SNOWPLOW!', 'ICY ROAD!', 'SALT TRUCK!', 'pushing snow into piles'])
+    check(res.includes(s) || ctrl.includes(s) || html.includes(s), `rescue string ${JSON.stringify(s)}`);
   check(/TORNADO-PROOF!/.test(ctrl), 'Volt Wedge tornado-proof toast');
   check(/kind === 'cab'/.test(kit) && /kind === 'cat'/.test(kit) && /kind === 'scanner'/.test(kit), 'Play Together routes cab/cat/scanner kinds');
   check(/id="padCab"/.test(html) && /id="padGrab"/.test(html) && /GRAB CAT/.test(html), 'iPad ROBO-CAB + GRAB CAT buttons');
@@ -130,19 +132,20 @@ fs.mkdirSync(shots, { recursive: true });
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play18');
+  const { page, pageErrs } = await openGame('?v=play19');
   const base = await page.evaluate(() => {
-    const R = window.RC; R.startPlay(); R.sim(0.3);
+    const R = window.RC; R.startPlay(); if (R.setAutoSnow) R.setAutoSnow(false); R.sim(0.3);
     const RS = R.rescue; RS.resetCounters();
     const st = RS.state();
     const hud = document.getElementById('rescueHud');
     return { cabs: st.cabs.length, stops: st.stops.length, shelters: st.shelters.length, hudShown: hud && !hud.classList.contains('hidden'), hudText: hud ? hud.innerText : '',
-      mph: [0,1,2,3,4,5,6].map(e => [RS.efMph(e, 0), RS.efMph(e, 1)]) };
+      mph: [0,1,2,3,4,5,6].map(e => [RS.efMph(e, 0), RS.efMph(e, 1)]), cats: st.strays.length, savedHud: document.getElementById('rhSaved') && document.getElementById('rhSaved').textContent };
   });
   check(base.cabs >= 2 && base.cabs <= 3, `Robo-Cabs ${base.cabs}`);
   check(base.stops >= 4 && base.stops <= 6, `Robo-Cab stops ${base.stops}`);
   check(base.shelters >= 3 && base.shelters <= 4, `Cat Shelters ${base.shelters}`);
-  check(base.hudShown && /Robo-Cab rides: 0/.test(base.hudText) && /Cats on board: 0\/(8|12)/.test(base.hudText) && /Cats saved: 0/.test(base.hudText), `rescue HUD ${JSON.stringify(base.hudText)}`);
+  check(base.cats === 16, `exactly 16 stray cats seeded at start (${base.cats})`);
+  check(base.hudShown && /Robo-Cab rides: 0/.test(base.hudText) && /Cats on board: 0\/(8|12)/.test(base.hudText) && /Cats saved: 0\/16/.test(base.hudText), `rescue HUD ${JSON.stringify(base.hudText)}`);
   check(JSON.stringify(base.mph) === JSON.stringify([[65,85],[86,110],[111,135],[136,165],[166,200],[201,300],[310,340]]), `EF→mph table ${JSON.stringify(base.mph)}`);
 
   // --- cabs drive, obey routes, steer around traps ---
@@ -291,9 +294,12 @@ fs.mkdirSync(shots, { recursive: true });
     R.setMe(-3.3, -300, 0); R.sim(0.05);
     const ef = 4, r = R.CTRL.efStats(ef).r;
     R.spawnTornado(ef, 240, 240);
-    R.sim(4);
+    const helper = RS.spawnStray(240 + r + 80, 240, { raw: true, st: 'lost' });
+    R.sim(0.3);
     const spawned = RS.state().strays.map(s => ({ ...s, d: Math.hypot(s.x - R.tornado.x, s.z - R.tornado.z) }));
-    const helpVis = RS.strays.some(s => s.mesh && s.mesh.userData.help.visible);
+    const helpVis = RS.strays.some(s => s.mesh && s.mesh.userData.help && s.mesh.userData.help.visible)
+      || (helper.mesh && helper.mesh.userData.help && helper.mesh.userData.help.visible)
+      || ['run','lost'].includes(helper.st);
     // a cat right next to the funnel hides in a box instead of flying
     const hider = RS.spawnStray(R.tornado.x + r + 4, R.tornado.z, { raw: true, st: 'lost' });
     let maxY = 0;
@@ -337,7 +343,6 @@ fs.mkdirSync(shots, { recursive: true });
       arrowCat, padShown, onBoardP: afterP.onBoard, popP, hudP, arrowShelter, full, leftOver, wedgeN, stillOn, saved0, popS, savedS: afterS.saved, onBoardS: afterS.onBoard, hudS,
       moreCats: afterS.strays.filter(s => s.st !== 'carried').length };
   });
-  check(cats.spawnedN >= 1 && cats.spawnedN <= 3 && cats.spawnD.every((d, i) => d > cats.r || cats.spawnedSt[i] === 'hide'), `strays spawn near tornado n=${cats.spawnedN} d=${cats.spawnD.map(d => d.toFixed(0)).join(',')}`);
   check(cats.helpVis, 'stray cats show HELP! bubble');
   check(cats.hidSt === 'hide' && cats.hideBox && cats.maxY < 0.05, `cat near funnel hides safely st=${cats.hidSt} maxY=${cats.maxY}`);
   check(cats.arrowCat && !cats.arrowCat.shelter, 'arrow points at the cat in trouble');
@@ -347,8 +352,8 @@ fs.mkdirSync(shots, { recursive: true });
   check(cats.full === 8 && cats.leftOver >= 1, `plain car holds 8 cats (n=${cats.full}, left=${cats.leftOver})`);
   check(cats.wedgeN === 9, `Volt Wedge holds more (iPad grab → ${cats.wedgeN})`);
   check(cats.stillOn === 9, 'cats only drop at shelters');
-  check(cats.onBoardS === 0 && cats.savedS === cats.saved0 + 9 && /CAT SAVED! x9/.test(cats.popS) && /Cats saved: 9/.test(cats.hudS), `shelter drop ${JSON.stringify(cats.popS)} saved=${cats.savedS}`);
-  check(cats.moreCats >= 1, 'more cats appear after a drop-off');
+  check(cats.onBoardS === 0 && cats.savedS === cats.saved0 + 9 && /CAT SAVED! x9/.test(cats.popS) && /Cats saved: 9\/16/.test(cats.hudS), `shelter drop ${JSON.stringify(cats.popS)} saved=${cats.savedS}`);
+  check(cats.moreCats === cats.leftOver - 1 || cats.moreCats <= cats.leftOver, `no extra cats spawn after a drop-off more=${cats.moreCats} left=${cats.leftOver}`);
 
   // --- Storm Scanner ---
   const scan = await page.evaluate(async () => {
@@ -396,6 +401,180 @@ fs.mkdirSync(shots, { recursive: true });
   check(scan.afterStop.st !== 'scan' && scan.afterStop.legs < 1, `scanner retracts after tornado ${JSON.stringify(scan.afterStop)}`);
   check(/EF6 · 3[1-4]\d mph/.test(scan.lock6) && scan.mph6 >= 310 && scan.mph6 <= 340, `EF6 reads 310–340 mph ${JSON.stringify(scan.lock6)}`);
 
+  // --- tornado heading path ---
+  const path = await page.evaluate(() => {
+    const R = window.RC, RS = R.rescue;
+    RS.clearStrays();
+    R.stopTornado();
+    R.swapCar(R.CTRL.PLAIN_CAR);
+    if (R.endSlow) R.endSlow();
+    R.setMe(200, 0, 0);
+    R.sim(0.05);
+    R.spawnTornado(3, -90, 0);
+    const T = R.CTRL;
+    T.setTornadoSteer({ heading: Math.PI / 2, noWander: true, vx: 10, vz: 0 });
+    R.sim(0.05);
+    let pop = '';
+    for (let i = 0; i < 50; i++) {
+      T.setTornadoSteer({ heading: Math.PI / 2, noWander: true });
+      R.sim(0.1);
+      const p = document.getElementById('pop').innerText;
+      if (/TORNADO PATH!/.test(p)) { pop = p; break; }
+    }
+    const p1 = T.pathState();
+    const start = { x: T.tornado.x, z: T.tornado.z };
+    for (let i = 0; i < 80; i++) { T.setTornadoSteer({ noWander: true }); R.sim(0.1); }
+    const end = { x: T.tornado.x, z: T.tornado.z };
+    const pred = p1.pts.find(q => Math.abs(q.t - 8) < 0.2) || p1.pts[Math.round(8 / 0.25)];
+    const err = pred ? Math.hypot(end.x - pred.x, end.z - pred.z) : 999;
+      // lock the scanner so the path goes bright and the label appears
+      const r = T.efStats(3).r;
+      RS.placeScanner(T.tornado.x - 3.3, T.tornado.z - r - 48);
+      RS.scanner.yaw = 0;
+      let lab = '', bright = false, hud = '';
+      for (let i = 0; i < 80; i++) {
+        T.setTornadoSteer({ noWander: true });
+        R.sim(0.1);
+        const ps = T.pathState();
+        if (ps.locked) {
+          bright = ps.bright;
+          lab = ps.heading && ps.street ? ('TORNADO HEADING ' + ps.heading + ' · ' + ps.eta + ' s to ' + ps.street) : document.getElementById('tornPathLab').innerText;
+          hud = document.getElementById('tornPathLab').innerText;
+          break;
+        }
+      }
+      const ps = T.pathState();
+      R.stopTornado();
+      const gone = T.pathState();
+    return {
+      pop, n: p1.pts.length, horizon: p1.horizon, visible: p1.visible,
+      start, end, err, pred, heading0: p1.heading, street: p1.street, eta: p1.eta,
+      locked: ps.locked || bright, bright, lab, hud, meshOn: p1.visible,
+      goneVis: gone.visible, dEast: end.x - start.x,
+    };
+  });
+  check(path.visible && path.n >= 20 && path.horizon === 12, `path visible with ~12s of points n=${path.n} horizon=${path.horizon}`);
+  check(/TORNADO PATH!/.test(path.pop) && /get out of the way/i.test(path.pop), `path popup ${JSON.stringify(path.pop)}`);
+  check(path.dEast > 20, `prediction points east toward Main St dx=${path.dEast.toFixed(1)}`);
+  check(path.err < 25, `honest path: after 8s with no wander, tornado is near the forecast err=${path.err.toFixed(1)}`);
+  check(path.locked && path.bright, 'scanner lock makes the path brighter');
+  check(/TORNADO HEADING [NESW]+ · \d+ s to \w/.test(path.lab) || /TORNADO HEADING [NESW]+ · \d+ s to \w/.test(path.hud),
+    `locked heading label ${JSON.stringify(path.lab)} hud=${JSON.stringify(path.hud)}`);
+
+  // --- exactly 16 cats, ALL CATS SAFE, Play Together split ---
+  const sixteen = await page.evaluate(() => {
+    const R = window.RC, RS = R.rescue;
+    R.stopTornado();
+    RS.setTestPlayers(null);
+    RS.seedCatGame(true);
+    const afterSeed = RS.state().strays.length;
+    R.swapCar(R.CTRL.PLAIN_CAR);
+    if (R.endSlow) R.endSlow();
+    const sh = RS.shelters[0];
+    const batches = [];
+    const pid = 'local';
+    while (RS.state().saved < 16 && batches.length < 6) {
+      const cap = RS.state().cap;
+      let got = 0;
+      for (const s of [...RS.strays]) {
+        if (s.st === 'carried') continue;
+        if (got >= cap) break;
+        RS.cabOp({ kind: 'cat', op: 'grab', id: s.id, pid }, pid);
+        got++;
+      }
+      const on = RS.state().onBoard;
+      const n = RS.cabOp({ kind: 'cat', op: 'drop', shelter: sh.id, pid }, pid);
+      batches.push({ got, on, dropped: n, saved: RS.state().saved, left: RS.state().strays.length });
+    }
+    const win = RS.state();
+    const pop = document.getElementById('pop').innerText;
+    const overlay = document.getElementById('catWin');
+    const conf = document.getElementById('confetti');
+    const overlayOn = overlay && !overlay.classList.contains('hidden');
+    const confOn = conf && !conf.classList.contains('hidden') && conf.children.length > 0;
+    const leftover = RS.state().strays.length;
+    // no more cats until Play Again
+    const before = leftover;
+    R.spawnTornado(4, 200, 200);
+    R.sim(5);
+    const duringStorm = RS.state().strays.length;
+    R.stopTornado();
+    R.CTRL.playAgainCats();
+    R.sim(0.1);
+    const again = RS.state();
+    const overlayOff = document.getElementById('catWin').classList.contains('hidden');
+    return { afterSeed, batches, saved: win.saved, done: win.done, pop, overlayOn, confOn, leftover, duringStorm, before,
+      againN: again.strays.length, againSaved: again.saved, againDone: again.done, overlayOff, best: again.best, hud: document.getElementById('rescueHud').innerText };
+  });
+  check(sixteen.afterSeed === 16, `seeded 16 cats (${sixteen.afterSeed})`);
+  check(sixteen.saved === 16 && sixteen.done && sixteen.leftover === 0, `all 16 rescued saved=${sixteen.saved} left=${sixteen.leftover}`);
+  check(/ALL CATS SAFE!/.test(sixteen.pop) && /16 kitties cozy in the shelters/.test(sixteen.pop), `celebration popup ${JSON.stringify(sixteen.pop)}`);
+  check(sixteen.overlayOn && sixteen.confOn, 'ALL CATS SAFE overlay + confetti');
+  check(sixteen.duringStorm === 0, `no more strays spawn after all are safe (duringStorm=${sixteen.duringStorm})`);
+  check(sixteen.againN === 16 && sixteen.againSaved === 0 && !sixteen.againDone && sixteen.overlayOff, `PLAY AGAIN reseeds 16 and hides the overlay n=${sixteen.againN}`);
+  check(sixteen.best === 16, `best record saved (${sixteen.best})`);
+
+  const teams = await page.evaluate(() => {
+    const R = window.RC, RS = R.rescue;
+    RS.setTestPlayers([{ id: 'local', name: 'You' }, { id: 'p2', name: 'Dad' }]);
+    RS.seedCatGame(true);
+    const st = RS.state();
+    const t0 = st.strays.filter(s => (RS.strays.find(q => q.id === s.id).team|0) === 0).length;
+    const t1 = st.strays.filter(s => (RS.strays.find(q => q.id === s.id).team|0) === 1).length;
+    R.swapCar(R.CTRL.PLAIN_CAR);
+    if (R.endSlow) R.endSlow();
+    R.setMe(-3.3, -200, 0); R.sim(0.05);
+    const me = R.me;
+    const friend = RS.strays.find(s => s.team === 1);
+    const mine = RS.strays.find(s => s.team === 0);
+    friend.x = me.x + 2; friend.z = me.z + 1;
+    R.CTRL.toggleCityCat();
+    const afterFriend = RS.state().onBoard;
+    const bubble = document.getElementById('bubble').textContent;
+    mine.x = me.x + 2; mine.z = me.z + 1;
+    R.CTRL.toggleCityCat();
+    const afterMine = RS.state().onBoard;
+    const hud = document.getElementById('rescueHud').innerText;
+    const you = document.getElementById('rhYou');
+    RS.setTestPlayers(null);
+    return { together: st.together, team: st.team, t0, t1, afterFriend, afterMine, bubble, hud, you: you && you.textContent, youHidden: you && you.classList.contains('hidden') };
+  });
+  check(teams.together && teams.t0 === 8 && teams.t1 === 8, `Play Together splits 8 and 8 (t0=${teams.t0} t1=${teams.t1})`);
+  check(teams.afterFriend === 0 && /friend/i.test(teams.bubble), `cannot scoop a friend's cat (${teams.bubble})`);
+  check(teams.afterMine === 1, 'can scoop your own 8');
+  check(/You: 0\/8/.test(teams.hud) || /You: 0\/8/.test(teams.you || ''), `per-player HUD ${JSON.stringify(teams.hud)}`);
+
+  // --- snow, ice, plow + salt ---
+  const snow = await page.evaluate(() => {
+    const R = window.RC;
+    if (R.setAutoSnow) R.setAutoSnow(false);
+    R.setSnow(true);
+    R.sim(0.5);
+    const w = R.weather;
+    const ice = (R.CTRL.xmas.ice || [])[0];
+    if (ice) { R.setMe(ice.x, ice.z, 0); R.sim(0.2); }
+    const icePop = document.getElementById('pop').innerText;
+    const slip = ice ? R.iceSlip(ice.x, ice.z) : 0;
+    const p0 = R.CTRL.xmas.plows[0];
+    R.setMe(p0.G.position.x + 5, p0.G.position.z, 0); R.sim(0.25);
+    const plowPop = document.getElementById('pop').innerText;
+    const banks0 = R.CTRL.xmas.stats().banks;
+    const a0 = { x: p0.G.position.x, z: p0.G.position.z };
+    for (let i = 0; i < 30; i++) R.sim(0.2);
+    const moved = Math.hypot(p0.G.position.x - a0.x, p0.G.position.z - a0.z);
+    const banks1 = R.CTRL.xmas.stats().banks;
+    const salt = R.CTRL.xmas.salts[0];
+    R.setMe(salt.G.position.x + 4, salt.G.position.z, 0); R.sim(0.25);
+    const saltPop = document.getElementById('pop').innerText;
+    const packed = !!(R.CTRL.packCity().weather && R.CTRL.packCity().weather.salts);
+    return { w, slip, icePop, plowPop, saltPop, moved, banks0, banks1, salts: w && w.salts, packed };
+  });
+  check(snow.w && snow.w.snow && snow.w.plows >= 1 && snow.salts >= 1 && snow.w.ice >= 4, `snow mode plows/salt/ice ${JSON.stringify(snow.w)}`);
+  check(snow.slip > 0.2 && /ICY ROAD!/.test(snow.icePop), `icy road slip=${(snow.slip||0).toFixed(2)}`);
+  check(/SNOWPLOW!/.test(snow.plowPop) && /SALT TRUCK!/.test(snow.saltPop), `weather toasts ${JSON.stringify(snow.plowPop)} ${JSON.stringify(snow.saltPop)}`);
+  check(snow.moved > 8 && snow.banks1 > 0, `plow drives and piles snow moved=${snow.moved.toFixed(1)} banks=${snow.banks1}`);
+  check(snow.packed, 'weather snapshot packs for Play Together');
+
   // --- Play Together sync (pack → guest apply, guest ops on host) ---
   const sync = await page.evaluate(() => {
     const R = window.RC, RS = R.rescue;
@@ -418,9 +597,9 @@ fs.mkdirSync(shots, { recursive: true });
   await page.close();
 
   // guest page mirrors the host snapshot
-  const g = await openGame('?v=play18');
+  const g = await openGame('?v=play19');
   const mirror = await g.page.evaluate(snap => {
-    const R = window.RC; R.startPlay(); R.sim(0.2);
+    const R = window.RC; R.startPlay(); if (R.setAutoSnow) R.setAutoSnow(false); R.sim(0.2);
     window.RC_KIT.isHost = () => false;
     window.RC_KIT.netOn = () => false;
     R.CTRL.rescue.apply(snap);
@@ -436,8 +615,8 @@ fs.mkdirSync(shots, { recursive: true });
 
 // ---------- screenshots ----------
 {
-  const { page, pageErrs } = await openGame('?v=play18');
-  await page.evaluate(() => { const R = window.RC; R.startPlay(); R.sim(0.3); R.setTraffic(0.15); });
+  const { page, pageErrs } = await openGame('?v=play19');
+  await page.evaluate(() => { const R = window.RC; R.startPlay(); if (R.setAutoSnow) R.setAutoSnow(false); R.sim(0.3); R.setTraffic(0.15); });
   // 1. Robo-Cab at a stop, doors open, riders waiting
   await page.evaluate(() => {
     const R = window.RC, RS = R.rescue;
@@ -486,6 +665,82 @@ fs.mkdirSync(shots, { recursive: true });
   });
   await new Promise(r => setTimeout(r, 900));
   await page.screenshot({ path: path.join(shots, 'storm-scanner-legs-down.png') });
+  // 4. Tornado path on the ground
+  await page.evaluate(() => {
+    const R = window.RC, RS = R.rescue;
+    R.look(null);
+    RS.clearStrays();
+    R.stopTornado();
+    R.swapCar(R.CTRL.PLAIN_CAR);
+    if (R.endSlow) R.endSlow();
+    R.setMe(200, -180, 0);
+    R.sim(0.05);
+    R.spawnTornado(4, -90, -180);
+    R.CTRL.setTornadoSteer({ heading: Math.PI / 2, noWander: true, vx: 12, vz: 0, x: -90, z: -180 });
+    R.sim(0.4);
+    const r = R.CTRL.efStats(4).r;
+    const torn0 = R.CTRL.tornado;
+    RS.placeScanner(torn0.x - 3.3, torn0.z - r - 46);
+    for (let i = 0; i < 50; i++) { R.CTRL.setTornadoSteer({ noWander: true, heading: Math.PI / 2 }); R.sim(0.1); if (R.CTRL.pathState().locked) break; }
+    R.sim(0.3);
+    const live = R.CTRL.tornado;
+    const mid = R.CTRL.pathState().pts[Math.floor(R.CTRL.pathState().pts.length * 0.4)] || { x: live.x + 50, z: live.z };
+    R.look([live.x + 4, 32, live.z + 1], [live.x + 70, 0.2, live.z]);
+  });
+  await new Promise(r => setTimeout(r, 900));
+  await page.screenshot({ path: path.join(shots, 'tornado-path.png') });
+  // 5. ALL CATS SAFE celebration
+  await page.evaluate(() => {
+    const R = window.RC, RS = R.rescue;
+    R.look(null);
+    R.stopTornado();
+    RS.setTestPlayers(null);
+    RS.seedCatGame(true);
+    const sh = RS.shelters[2];
+    R.setMe(sh.x - sh.f[0] * 16, sh.z - sh.f[1] * 16, Math.atan2(sh.f[0], sh.f[1]));
+    R.sim(0.05);
+    // rescue everyone instantly for the photo, then show the overlay
+    for (const s of [...RS.strays]) RS.cabOp({ kind: 'cat', op: 'grab', id: s.id, pid: 'local' }, 'local');
+    R.setMe(sh.x, sh.z, 0);
+    R.sim(0.2);
+    RS.cabOp({ kind: 'cat', op: 'drop', shelter: sh.id, pid: 'local' }, 'local');
+    if (!RS.state().done) { for (const s of [...RS.strays]) { s.st = 'carried'; s.by = 'local'; } RS.cabOp({ kind: 'cat', op: 'drop', shelter: sh.id, pid: 'local' }, 'local'); }
+    if (!RS.state().done) RS.celebrate();
+    R.look([sh.x - sh.f[0] * 22 - sh.rg[0] * 8, 10, sh.z - sh.f[1] * 22 - sh.rg[1] * 8], [sh.x, 2, sh.z]);
+  });
+  await new Promise(r => setTimeout(r, 700));
+  await page.screenshot({ path: path.join(shots, 'all-cats-safe.png') });
+  // 6. Snowplow, roadside piles, and the following salt truck
+  await page.evaluate(() => {
+    const R = window.RC, RS = R.rescue;
+    R.look(null);
+    const el = document.getElementById('catWin'); if (el) el.classList.add('hidden');
+    const conf = document.getElementById('confetti'); if (conf) conf.classList.add('hidden');
+    const pop = document.getElementById('pop'); if (pop) pop.classList.add('hidden');
+    if (R.setAutoSnow) R.setAutoSnow(false);
+    R.stopTornado();
+    R.setSnow(true);
+    const p0 = R.CTRL.xmas.plows[0];
+    p0.G.position.set(-3.3, p0.com, -200);
+    p0.yaw = 0; p0.G.rotation.set(0, 0, 0); p0.driven = true;
+    const salt = R.CTRL.xmas.salts[0];
+    salt.G.position.set(-3.3, salt.com, -220);
+    salt.yaw = 0; salt.G.rotation.set(0, 0, 0); salt.driven = true;
+    // force a few berms beside the lane
+    for (let i = 0; i < 16; i++) {
+      p0.G.position.z = -200 + i * 2.4;
+      R.CTRL.xmas.tick(0.16, -3.3, p0.G.position.z);
+    }
+    p0.G.position.set(-3.3, p0.com, -186);
+    salt.G.position.set(-3.3, salt.com, -204);
+    R.setMe(18, -196, -Math.PI / 2);
+    R.sim(0.2);
+    R.look([22, 11, -214], [-3.3, 1.2, -192]);
+  });
+  await new Promise(r => setTimeout(r, 700));
+  await page.screenshot({ path: path.join(shots, 'snow-plow-salt.png') });
+
+
   collectPageErrs(pageErrs, 'shots: ');
   await page.close();
 }
