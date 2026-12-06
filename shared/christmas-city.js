@@ -172,7 +172,7 @@ export function makeSnowPlow(THREE, opts = {}) {
   ctx.fillStyle = opts.yellow ? '#f0c400' : '#ee7a12'; ctx.fillRect(0, 0, 256, 64);
   ctx.fillStyle = '#111'; ctx.font = 'bold 28px Arial Black,Arial';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('CITY PLOW', 128, 34);
+  ctx.fillText(opts.label || (opts.yellow && opts.noBlade ? 'CITY SALT' : 'CITY PLOW'), 128, 34);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   for (const s of [-1, 1]) {
@@ -191,12 +191,14 @@ export function makeSnowPlow(THREE, opts = {}) {
   box(THREE, g, 2.38, 1.28, 0.14, mats.hopper, 0, 2.32, -3.88);
   cyl(THREE, g, 0.09, 0.1, 1.9, mats.chassis, -1.14, 2.9, 0.02, 8);
   cyl(THREE, g, 0.12, 0.13, 0.18, mats.black, -1.14, 3.88, 0.02, 8);
-  // Front plow blade
-  const blade = makeCurvedBlade(THREE, mats, 3.75, 1.28);
+  // Front plow blade (salt trucks skip the blade)
+  let blade = null, wing = null;
+  if (!opts.noBlade) {
+  blade = makeCurvedBlade(THREE, mats, 3.75, 1.28);
   blade.position.set(0.38, 0.92, 4.45);
   g.add(blade);
   // Optional right-side wing plow
-  const wing = new THREE.Group();
+  wing = new THREE.Group();
   const wingScoop = new THREE.Mesh(
     new THREE.CylinderGeometry(0.58, 0.58, 2.2, 12, 1, true, 0, Math.PI * 0.75),
     mats.blade
@@ -209,6 +211,7 @@ export function makeSnowPlow(THREE, opts = {}) {
   wing.position.set(1.58, 0.78, -0.15);
   wing.rotation.y = -0.38;
   g.add(wing);
+  }
   // Rear spinner salt/sand spreader
   const spinner = new THREE.Group();
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.09, 14), mats.frame);
@@ -249,9 +252,14 @@ export function makeSnowPlow(THREE, opts = {}) {
     L: 9.6,
     W: 2.7,
     top: 3.2,
-    plow: true,
+    plow: !opts.noBlade,
+    salt: !!opts.noBlade,
   };
   return g;
+}
+
+export function makeSaltTruck(THREE, opts = {}) {
+  return makeSnowPlow(THREE, { ...opts, yellow: true, noBlade: true, label: opts.label || 'CITY SALT' });
 }
 
 function makePoints(THREE, n, color, size) {
@@ -313,7 +321,7 @@ export function installChristmasCity(THREE, opts) {
     tick() {},
     dressWorld() {},
     dispose() {},
-    stats() { return { on, plows: 0, flakes: 0, cleared: 0, cells: 0, blades: 0, beacons: 0, spinners: 0 }; },
+    stats() { return { on, plows: 0, flakes: 0, cleared: 0, cells: 0, blades: 0, beacons: 0, spinners: 0, salts: 0, ice: 0, banks: 0 }; },
   };
   if (!on) return api;
 
@@ -477,10 +485,61 @@ export function installChristmasCity(THREE, opts) {
     scene.add(G);
     plows.push({
       G, mesh, com, yaw: 0, fwd: 10 + i, _pi: i % Math.max(1, route.length),
-      route, id: 'snowplow', name: 'CITY SNOWPLOW',
+      route, id: 'snowplow', name: 'CITY SNOWPLOW', kind: 'plow', driven: false,
     });
   }
   api.plows = plows;
+
+  const salts = [];
+  const ice = [];
+  if (opts.saltTrucks) {
+    for (let i = 0; i < plows.length; i++) {
+      const mesh = makeSaltTruck(THREE);
+      const G = new THREE.Group();
+      const com = 0.9;
+      mesh.position.y = 0;
+      G.add(mesh);
+      const route = plows[i].route;
+      const lead = plows[i];
+      const fx = Math.sin(lead.yaw || 0), fz = Math.cos(lead.yaw || 0);
+      G.position.set(lead.G.position.x - fx * 18, com, lead.G.position.z - fz * 18);
+      scene.add(G);
+      salts.push({
+        G, mesh, com, yaw: lead.yaw || 0, fwd: 9, _pi: lead._pi,
+        route, id: 'salt-' + i, name: 'CITY SALT', kind: 'salt', driven: false, follow: i,
+      });
+    }
+  }
+  api.salts = salts;
+
+  if (opts.ice) {
+    const nIce = opts.icePatches || 10;
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: 0x9fd2ee, roughness: 0.06, metalness: 0.62, transparent: true, opacity: 0.7,
+    });
+    const tried = [];
+    let guard = 0;
+    while (ice.length < nIce && guard < 80) {
+      guard++;
+      const r = roads[(guard * 3 + 5) % Math.max(1, roads.length)] || roads[0];
+      if (!r) break;
+      const t = ((guard * 17 + 11) % 100) / 100;
+      const x = r.x0 + (r.x1 - r.x0) * t;
+      const z = r.z0 + (r.z1 - r.z0) * t;
+      if (opts.skipZ != null && Math.abs(z - opts.skipZ) < 22) continue;
+      if (tried.some(p => Math.hypot(p[0] - x, p[1] - z) < 40)) continue;
+      tried.push([x, z]);
+      const rad = 7 + (guard % 4) * 1.4;
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(rad, 20), iceMat.clone());
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, 0.09, z);
+      mesh.receiveShadow = true;
+      mesh.userData.ice = true;
+      group.add(mesh);
+      ice.push({ x, z, r: rad, life: 1, mesh });
+    }
+  }
+  api.ice = ice;
 
   function nearestRoad(x, z) {
     let best = null, bd = 1e9;
@@ -530,12 +589,61 @@ export function installChristmasCity(THREE, opts) {
     return 1;
   }
 
+  function iceAt(x, z) {
+    let best = 0;
+    for (const i of ice) {
+      if (i.life <= 0.05) continue;
+      const d = Math.hypot(x - i.x, z - i.z);
+      if (d < i.r) best = Math.max(best, i.life * (1 - d / i.r));
+    }
+    return best;
+  }
+  function meltIce(x, z, rad) {
+    let n = 0;
+    for (const i of ice) {
+      if (i.life <= 0) continue;
+      if (Math.hypot(x - i.x, z - i.z) > (rad || 6) + i.r) continue;
+      i.life = Math.max(0, i.life - 0.28);
+      if (i.mesh) {
+        i.mesh.material.opacity = 0.7 * i.life;
+        i.mesh.visible = i.life > 0.05;
+      }
+      if (i.life <= 0.05) { i.life = 0; n++; }
+    }
+    return n;
+  }
   function slipAt(x, z) {
     const c = snowCover(x, z);
-    return c > 0.35 ? (c - 0.35) * 0.55 : 0;
+    const snowSlip = c > 0.35 ? (c - 0.35) * 0.45 : 0;
+    return Math.max(snowSlip, iceAt(x, z) * 0.85);
   }
 
   let tAcc = 0;
+  function steerTruck(p, tx, tz, speed, dt) {
+    const dx = tx - p.G.position.x, dz = tz - p.G.position.z;
+    const want = Math.atan2(dx, dz);
+    let dYaw = want - p.yaw;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    p.yaw += Math.max(-1.8 * dt, Math.min(1.8 * dt, dYaw));
+    p.fwd = speed;
+    p.G.position.x += Math.sin(p.yaw) * p.fwd * dt;
+    p.G.position.z += Math.cos(p.yaw) * p.fwd * dt;
+    p.G.position.y = p.com;
+    p.G.rotation.set(0, p.yaw, 0);
+  }
+  function poseTruck(p, dt) {
+    const wheels = p.mesh.userData.wheels || [];
+    for (const w of wheels) w.rotation.x += (p.fwd || 0) * dt / (w.userData.r || 0.5);
+    const spinner = p.mesh.userData.spinner;
+    if (spinner) spinner.rotation.y += dt * 9;
+    const beacons = p.mesh.userData.beacons || [];
+    const pulse = 0.55 + 0.45 * Math.sin(tAcc * 10 + (p._pi || 0));
+    for (const b of beacons) {
+      if (b.material) b.material.emissiveIntensity = 1.2 + pulse * 2.4;
+      b.rotation.y += dt * 8;
+    }
+  }
   function tick(dt, followX, followZ) {
     tAcc += dt;
     const cx = followX || 0, cz = followZ || 0;
@@ -555,30 +663,14 @@ export function installChristmasCity(THREE, opts) {
     for (const p of plows) {
       const route = p.route;
       if (!route || !route.length) continue;
-      if (p._pi >= route.length) p._pi = 0;
-      const wp = route[p._pi];
-      const dx = wp[0] - p.G.position.x, dz = wp[1] - p.G.position.z, dist = Math.hypot(dx, dz);
-      if (dist < 4.2) { p._pi = (p._pi + 1) % route.length; }
-      const want = Math.atan2(dx, dz);
-      let dYaw = want - p.yaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      p.yaw += Math.max(-1.8 * dt, Math.min(1.8 * dt, dYaw));
-      p.fwd = 11;
-      p.G.position.x += Math.sin(p.yaw) * p.fwd * dt;
-      p.G.position.z += Math.cos(p.yaw) * p.fwd * dt;
-      p.G.position.y = p.com;
-      p.G.rotation.set(0, p.yaw, 0);
-      const wheels = p.mesh.userData.wheels || [];
-      for (const w of wheels) w.rotation.x += p.fwd * dt / (w.userData.r || 0.5);
-      const spinner = p.mesh.userData.spinner;
-      if (spinner) spinner.rotation.y += dt * 9;
-      const beacons = p.mesh.userData.beacons || [];
-      const pulse = 0.55 + 0.45 * Math.sin(tAcc * 10 + p._pi);
-      for (const b of beacons) {
-        if (b.material) b.material.emissiveIntensity = 1.2 + pulse * 2.4;
-        b.rotation.y += dt * 8;
+      if (!p.driven) {
+        if (p._pi >= route.length) p._pi = 0;
+        const wp = route[p._pi];
+        const dist = Math.hypot(wp[0] - p.G.position.x, wp[1] - p.G.position.z);
+        if (dist < 4.2) { p._pi = (p._pi + 1) % route.length; }
+        steerTruck(p, route[p._pi][0], route[p._pi][1], 11, dt);
       }
+      poseTruck(p, dt);
       clearAt(p.G.position.x, p.G.position.z, p.yaw);
       // Blade spray to the right-front of the blade
       const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
@@ -591,14 +683,39 @@ export function installChristmasCity(THREE, opts) {
         sp[si * 3 + 1] = 0.35 + Math.sin(life * Math.PI) * 1.15 * (1 - life * 0.35);
         sp[si * 3 + 2] = bz + rz * life * 4.6 + (Math.random() - 0.5) * 0.55;
       }
-      // Salt spinner behind
+      // Salt spinner behind (light sand from the plow)
       const tx = p.G.position.x - fx * 4.2, tz = p.G.position.z - fz * 4.2;
-      for (let k = 0; k < 8 && sai < saltN; k++, sai++) {
+      for (let k = 0; k < 4 && sai < saltN; k++, sai++) {
         const life = (tAcc * 10 + sai * 0.13) % 1;
         const ang = life * Math.PI * 2 + sai;
         sa[sai * 3] = tx + Math.cos(ang) * (0.35 + life * 1.85);
         sa[sai * 3 + 1] = 0.28 + (1 - life) * 0.7;
         sa[sai * 3 + 2] = tz + Math.sin(ang) * (0.35 + life * 1.85);
+      }
+    }
+    for (const s of salts) {
+      const lead = plows[s.follow] || plows[0];
+      if (!s.driven) {
+        if (lead) {
+          const lfx = Math.sin(lead.yaw), lfz = Math.cos(lead.yaw);
+          steerTruck(s, lead.G.position.x - lfx * 16, lead.G.position.z - lfz * 16, 10, dt);
+        } else if (s.route && s.route.length) {
+          if (s._pi >= s.route.length) s._pi = 0;
+          const wp = s.route[s._pi];
+          if (Math.hypot(wp[0] - s.G.position.x, wp[1] - s.G.position.z) < 4.2) s._pi = (s._pi + 1) % s.route.length;
+          steerTruck(s, s.route[s._pi][0], s.route[s._pi][1], 10, dt);
+        }
+      }
+      poseTruck(s, dt);
+      meltIce(s.G.position.x, s.G.position.z, 8);
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      const tx = s.G.position.x - fx * 4.2, tz = s.G.position.z - fz * 4.2;
+      for (let k = 0; k < 10 && sai < saltN; k++, sai++) {
+        const life = (tAcc * 11 + sai * 0.11) % 1;
+        const ang = life * Math.PI * 2 + sai;
+        sa[sai * 3] = tx + Math.cos(ang) * (0.4 + life * 2.6);
+        sa[sai * 3 + 1] = 0.22 + (1 - life) * 0.85;
+        sa[sai * 3 + 2] = tz + Math.sin(ang) * (0.4 + life * 2.6);
       }
     }
     for (; si < sprayN; si++) sp[si * 3 + 1] = -20;
@@ -610,7 +727,10 @@ export function installChristmasCity(THREE, opts) {
   function dispose() {
     scene.remove(group);
     for (const p of plows) if (p.G.parent) p.G.parent.remove(p.G);
+    for (const t of salts) if (t.G.parent) t.G.parent.remove(t.G);
     plows.length = 0;
+    salts.length = 0;
+    ice.length = 0;
     cover.clear();
   }
 
@@ -628,11 +748,72 @@ export function installChristmasCity(THREE, opts) {
       banks: banks.length,
       spray: sprayN,
       salt: saltN,
+      salts: salts.length,
+      ice: ice.length,
+      iceAlive: ice.filter(i => i.life > 0.05).length,
       plow0: plows[0] ? { x: plows[0].G.position.x, z: plows[0].G.position.z, yaw: plows[0].yaw } : null,
+      salt0: salts[0] ? { x: salts[0].G.position.x, z: salts[0].G.position.z, yaw: salts[0].yaw } : null,
     };
   }
 
-  Object.assign(api, { tick, dressWorld, dispose, snowCover, slipAt, stats, group, cover });
+  function pack() {
+    return {
+      plows: plows.map(p => ({ x: +p.G.position.x.toFixed(1), z: +p.G.position.z.toFixed(1), yaw: +p.yaw.toFixed(2), pi: p._pi|0, driven: !!p.driven })),
+      salts: salts.map(t => ({ x: +t.G.position.x.toFixed(1), z: +t.G.position.z.toFixed(1), yaw: +t.yaw.toFixed(2), pi: t._pi|0, driven: !!t.driven })),
+      ice: ice.map(i => ({ x: +i.x.toFixed(1), z: +i.z.toFixed(1), r: +i.r.toFixed(1), life: +i.life.toFixed(2) })),
+      cleared: api.cleared|0,
+    };
+  }
+  function apply(snap) {
+    if (!snap) return;
+    function pose(list, packed) {
+      if (!packed) return;
+      for (let i = 0; i < list.length && i < packed.length; i++) {
+        const t = list[i], q = packed[i];
+        if (t.driven) continue;
+        t.tx = q.x; t.tz = q.z; t.tyaw = q.yaw;
+        t.G.position.x = q.x; t.G.position.z = q.z; t.yaw = q.yaw;
+        t.G.rotation.set(0, t.yaw, 0);
+        if (q.pi != null) t._pi = q.pi;
+      }
+    }
+    pose(plows, snap.plows);
+    pose(salts, snap.salts);
+    if (snap.ice) {
+      for (let i = 0; i < ice.length && i < snap.ice.length; i++) {
+        ice[i].life = snap.ice[i].life;
+        if (ice[i].mesh) {
+          ice[i].mesh.material.opacity = 0.7 * ice[i].life;
+          ice[i].mesh.visible = ice[i].life > 0.05;
+        }
+      }
+    }
+    if (snap.cleared != null) api.cleared = snap.cleared|0;
+  }
+  function nearestTruck(x, z, r) {
+    let best = null, bd = r == null ? 12 : r;
+    for (const t of plows.concat(salts)) {
+      const d = Math.hypot(t.G.position.x - x, t.G.position.z - z);
+      if (d < bd) { bd = d; best = t; }
+    }
+    return best;
+  }
+  function driveTruck(t, dt, input) {
+    if (!t || !input) return;
+    t.driven = true;
+    const want = input.fwd || 0;
+    t.fwd += (want - t.fwd) * Math.min(1, dt * 3);
+    t.yaw += (input.steer || 0) * 1.35 * dt * Math.sign(t.fwd || 1);
+    t.G.position.x += Math.sin(t.yaw) * t.fwd * dt;
+    t.G.position.z += Math.cos(t.yaw) * t.fwd * dt;
+    t.G.position.y = t.com;
+    t.G.rotation.set(0, t.yaw, 0);
+    poseTruck(t, dt);
+    if (t.kind === 'plow') clearAt(t.G.position.x, t.G.position.z, t.yaw);
+    if (t.kind === 'salt') meltIce(t.G.position.x, t.G.position.z, 8);
+  }
+
+  Object.assign(api, { tick, dressWorld, dispose, snowCover, slipAt, iceAt, meltIce, stats, group, cover, pack, apply, nearestTruck, driveTruck, salts, ice, banks });
   return api;
 }
 
