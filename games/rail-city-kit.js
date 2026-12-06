@@ -84,9 +84,15 @@ export function installKit(ctx){
       r.ty = +peer.data.y || r.e.G.position.y;
       r.tz = +peer.data.z || r.e.G.position.z;
       r.tyaw = +peer.data.yaw || r.e.yaw;
+      r.e.tornadoPitch = +peer.data.pitch || 0;
+      r.e.tornadoRoll = +peer.data.roll || 0;
+      r.e.tornadoPhase = peer.data.phase || '';
+      r.e.tornadoCaught = !!peer.data.caught;
       if(isHost()){
         r.e.G.position.x = r.tx; r.e.G.position.y = r.ty || r.e.com; r.e.G.position.z = r.tz;
-        r.e.yaw = r.tyaw; r.e.G.rotation.set(0, r.e.yaw, 0);
+        r.e.yaw = r.tyaw;
+        if(r.e.tornadoCaught) r.e.G.rotation.set(r.e.tornadoPitch||0, r.e.yaw, r.e.tornadoRoll||0);
+        else r.e.G.rotation.set(0, r.e.yaw, 0);
         r.e.fwd = +peer.data.fwd || 0;
         if(r.e.V) r.e.V.set(Math.sin(r.e.yaw)*r.e.fwd, 0, Math.cos(r.e.yaw)*r.e.fwd);
       }
@@ -156,7 +162,8 @@ export function installKit(ctx){
       cars.push({
         i: e.sid, ci: e.ci, m: e.mode,
         x:+P.x.toFixed(2), y:+P.y.toFixed(2), z:+P.z.toFixed(2),
-        yaw:+(e.yaw||0).toFixed(3), fwd:+(e.fwd||0).toFixed(2),
+        yaw:+(e.yaw||0).toFixed(3), pitch:+(e.tornadoPitch||0).toFixed(3), roll:+(e.tornadoRoll||0).toFixed(3),
+        phase:e.tornadoPhase||'', caught:!!e.tornadoCaught, fwd:+(e.fwd||0).toFixed(2),
         crush:+(e.crush||0).toFixed(3), hits:e.hits|0, fire:+(e.fire||0).toFixed(1),
         pid: e.pid || (e===me && net ? net.id : ''),
         w: e.lastWreck || null,
@@ -199,6 +206,7 @@ export function installKit(ctx){
       }
       e.sid = c.i;
       e.tx = c.x; e.ty = c.y; e.tz = c.z; e.tyaw = c.yaw; e.tfwd = c.fwd;
+      e.tornadoPitch = c.pitch||0; e.tornadoRoll = c.roll||0; e.tornadoPhase = c.phase||''; e.tornadoCaught = !!c.caught;
       e.crush = c.crush; e.hits = c.hits; e.fire = Math.max(e.fire||0, c.fire||0);
       e.pid = c.pid || e.pid;
       if(c.hp!=null) e.hp = c.hp;
@@ -340,7 +348,9 @@ export function installKit(ctx){
     if(!me){ net.sendState({ hidden:true }); return; }
     net.sendState({
       x: +me.G.position.x.toFixed(2), y: +me.G.position.y.toFixed(2), z: +me.G.position.z.toFixed(2),
-      yaw: +me.yaw.toFixed(3), fwd: +(me.fwd||0).toFixed(2), ci: me.ci, mode: me.mode, crush: +me.crush.toFixed(2), name: myName,
+      yaw: +me.yaw.toFixed(3), pitch: +(me.tornadoPitch||0).toFixed(3), roll: +(me.tornadoRoll||0).toFixed(3),
+      phase: me.tornadoPhase||'', caught: !!me.tornadoCaught,
+      fwd: +(me.fwd||0).toFixed(2), ci: me.ci, mode: me.mode, crush: +me.crush.toFixed(2), name: myName,
     });
     if(isHost() && now - lastWorld > 70){
       lastWorld = now;
@@ -358,7 +368,8 @@ export function installKit(ctx){
         P.y = r.ty != null ? r.ty : r.e.com;
         let d = r.tyaw - r.e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
         r.e.yaw += d * lerp;
-        r.e.G.rotation.set(0, r.e.yaw, 0);
+        if(r.e.tornadoCaught) r.e.G.rotation.set(r.e.tornadoPitch||0, r.e.yaw, r.e.tornadoRoll||0);
+        else r.e.G.rotation.set(0, r.e.yaw, 0);
       }
       if(r.label) r.label.quaternion.copy(camera.quaternion);
       const rw = r.e.g.userData.wheels;
@@ -373,7 +384,8 @@ export function installKit(ctx){
         P.y = e.ty != null ? e.ty : e.com;
         let d = (e.tyaw||0) - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
         e.yaw += d * lerp;
-        e.G.rotation.set(0, e.yaw, 0);
+        if(e.tornadoCaught) e.G.rotation.set(e.tornadoPitch||0, e.yaw, e.tornadoRoll||0);
+        else e.G.rotation.set(0, e.yaw, 0);
         e.fwd = e.tfwd || 0;
         const ww = e.g.userData.wheels;
         if(ww) for(const w of ww) if(w.userData && w.userData.spin) w.userData.spin.rotation.x += (e.fwd||4)*dt/(w.userData.r||.35);
