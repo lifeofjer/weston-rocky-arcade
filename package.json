@@ -15,7 +15,8 @@
     "test:themes": "node scripts/test-arcade-themes.mjs",
     "test:xmas": "node scripts/test-christmas.mjs",
     "icons": "node scripts/make-icons.mjs",
-    "og": "node scripts/make-og.mjs"
+    "og": "node scripts/make-og.mjs",
+    "test:rail-rescue": "node scripts/test-rail-rescue.mjs"
   },
   "dependencies": {
     "three": "0.160.0",
