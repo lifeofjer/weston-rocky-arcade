@@ -69,8 +69,8 @@ function check(cond, msg) {
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
   const cars = fs.readFileSync(path.join(root, 'games/arcade-cars.js'), 'utf8');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play17/.test(html), 'City Control module + play17');
-  check(/rail-city-3d\.html\?v=play17/.test(idx), 'index card cache play17');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play18/.test(html), 'City Control module + play18');
+  check(/rail-city-3d\.html\?v=play18/.test(idx), 'index card cache play18');
   check(/SNAP!/.test(ctrl) && /BREAK FREE!/.test(ctrl) && /trapDrive/.test(ctrl), 'mouse trap SNAP + BREAK FREE');
   check(/kind === 'trap'/.test(kit), 'Play Together trap host event');
   check(/CAT ON BOARD/.test(html) && /PICK UP/.test(html) && /padPick/.test(html), 'cat HUD + iPad PICK UP');
@@ -96,7 +96,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play17', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play18', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -218,7 +218,7 @@ function collectPageErrs(pageErrs, prefix) {
     const G = R.CTRL.GRAV;
     const levels = [];
     for (let ef = 0; ef <= 6; ef++) {
-      R.buyWedge();
+      R.swapCar(R.CTRL.PLAIN_CAR); // Volt Wedge is tornado-proof now; physics uses a plain truck
       if (R.endSlow) R.endSlow();
       R.setMe(0, -90, 0);
       R.sim(0.05);
@@ -241,7 +241,7 @@ function collectPageErrs(pageErrs, prefix) {
       R.stopTornado();
     }
 
-    R.buyWedge();
+    R.swapCar(R.CTRL.PLAIN_CAR);
     if (R.endSlow) R.endSlow();
     R.setMe(0, -240, 0);
     R.sim(0.05);
@@ -731,7 +731,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play17', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play18', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;

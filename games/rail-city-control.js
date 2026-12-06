@@ -1,6 +1,7 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play17';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play18';
+import { installRailCityRescue } from './rail-city-rescue.js?v=play18';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -29,6 +30,7 @@ export function installRailCityControl(ctx){
     groundY, landY, roofAt, pushOut, dust, thump, crashSnd, nudgeShake,
     boom, shard, boomSnd, getTrain, derailTrain,
     RZ, getPid, snapSnd, sparks,
+    XS, getCrossings,
   } = ctx;
   const V3 = THREE.Vector3;
 
@@ -37,6 +39,9 @@ export function installRailCityControl(ctx){
   const FIRE_I = ROSTER.findIndex(d=>d.type==='fire');
   const TOW_I = ROSTER.findIndex(d=>d.type==='pickup' && !d.ram && !d.powerWagon);
   const AMB_I = ROSTER.findIndex(d=>d.type==='suv' && !d.police);
+  const PLAIN_CAR = (()=>{ const pw=ROSTER.findIndex(d=>d.powerWagon); return pw>=0?pw:ROSTER.findIndex(d=>d.type!=='cyber'); })();
+  function isWedge(e){ return !!(e && e.def && e.def.type==='cyber'); }
+  let rescue = null;
 
   const city = {
     traffic: 0.5,
@@ -184,6 +189,7 @@ export function installRailCityControl(ctx){
       tankerFly: packTankerFly(),
       cityCat: packCityCat(),
       traps: packTraps(),
+      rescue: rescue ? rescue.pack() : undefined,
     };
   }
 
@@ -217,6 +223,7 @@ export function installRailCityControl(ctx){
     }
     if(snap.cityCat) applyCityCatSnap(snap.cityCat);
     if(snap.traps) applyTrapsSnap(snap.traps);
+    if(snap.rescue && rescue) rescue.apply(snap.rescue);
     paintPanel();
   }
 
@@ -739,6 +746,14 @@ export function installRailCityControl(ctx){
     if(!e || !e.G || e.isTrain || e.responder || e.net) return;
     const me=getMe && getMe();
     if(!(hostOk() || e===me)) return;
+    if(isWedge(e) && !e.tornadoCaught){
+      // Volt Wedge: heavy stainless wedge, bolted down. Tornado-proof: no lift, no damage.
+      if(tornado && e===me && tornado.wedgeMsg!==true){
+        const d=Math.hypot(e.G.position.x-tornado.x, e.G.position.z-tornado.z);
+        if(d<st.r+18){ tornado.wedgeMsg=true; popup('TORNADO-PROOF!<small>the Volt Wedge stays put</small>'); say('Volt Wedge is tornado-proof! Wind cannot lift it.'); }
+      }
+      return;
+    }
     if(e.tornadoPhase==='flight' || e.tornadoPhase==='bounce'){
       integrateFlight(e, dt);
       return;
@@ -1430,6 +1445,10 @@ export function installRailCityControl(ctx){
   }
   function toggleCityCat(){
     const cc=ensureCityCat();
+    // The orange tabby companion wins when it is right here; otherwise P scoops stray cats.
+    const me0=getMe && getMe();
+    const tabbyClose = !cc.carried && me0 && me0.G && Math.hypot(cc.x-me0.G.position.x, cc.z-me0.G.position.z) <= CAT_PICK_R+1;
+    if(!tabbyClose && rescue && rescue.tryGrab()) return true;
     if(cc.carried) return dropCat();
     return pickUpCat();
   }
@@ -2316,6 +2335,7 @@ export function installRailCityControl(ctx){
     integrateTanker(dt);
   }
   function tick(dt){
+    if(rescue) rescue.tick(dt);
     if(getMode && getMode()!=='play'){
       paintTornadoHud();
       paintCatHud();
@@ -2342,6 +2362,22 @@ export function installRailCityControl(ctx){
     paintCatHud();
   }
 
+  function swapCar(ci){
+    if(!(ci>=0)) return false;
+    if(typeof ctx.chooseCar==='function') ctx.chooseCar(ci);
+    const me=getMe && getMe();
+    if(typeof ctx.startPlay==='function' && (!getMode || getMode()!=='play')) ctx.startPlay();
+    else if(typeof spawnPlayer==='function'){
+      const x=me?me.G.position.x:-3.3, z=me?me.G.position.z:-45;
+      if(me && me.G && me.mode==='drive') removeCar(me);
+      spawnPlayer(ci, x, z, me?me.yaw:0);
+    }
+    const now=getMe && getMe();
+    if(now){ now.hp=100; now.totaled=false; now.tornadoCaught=false; now.tornadoIn=false; now.tornadoPhase=null; now.tornadoPendingTotal=false; now.air=false; now.vy=0; }
+    if(setFormDrive) setFormDrive('car');
+    const kitty=getKitty && getKitty(); if(kitty) kitty.visible=false;
+    return true;
+  }
   function buyWedge(){
     if(VOLT_WEDGE<0) return false;
     if(typeof ctx.chooseCar==='function') ctx.chooseCar(VOLT_WEDGE);
@@ -2372,7 +2408,26 @@ export function installRailCityControl(ctx){
       else hopInCar();
     };
     if($('padPick')) $('padPick').onclick=()=>toggleCityCat();
+    if($('padCab')) $('padCab').onclick=()=>{ if(rescue) rescue.cabButton(); };
+    if($('padGrab')) $('padGrab').onclick=()=>{ if(rescue) rescue.tryGrab(); };
   }
+
+  function getHazards(){
+    const hz=[];
+    if(tornado) hz.push({x:tornado.x, z:tornado.z, r:efStats(tornado.ef).r+30});
+    for(const s of shockwaves) hz.push({x:s.x, z:s.z, r:BLAST_R});
+    for(const inc of incidents) if(inc.fire) hz.push({x:inc.x, z:inc.z, r:26});
+    return hz;
+  }
+  rescue = installRailCityRescue({
+    THREE, $, scene, camera, GX, XS: XS || [-420,-240,-120,0,120,240,420], RZ: RZ!=null?RZ:30, ents, say, popup,
+    rand: rand || ((a,b)=>a+Math.random()*(b-a)), pick: pick || (a=>a[Math.floor(Math.random()*a.length)]),
+    getMe, getMode, getForm, getKitty, hopOutCat, makeCat,
+    hostOk, netOn, sendEvent, broadcast, getPid: pidNow, findCarByPid,
+    getTornado: ()=>tornado, efStats, getHazards,
+    getTraps: ()=>trapsState(), getCrossings: getCrossings || (()=>[]), getTrain,
+    isWedge, groundY,
+  });
 
   spawnDebris();
   spawnTraps();
@@ -2390,6 +2445,9 @@ export function installRailCityControl(ctx){
     throwTanker, tankerState, resetTanker, explodeTankerAt, BLAST_R,
     onTornadoDerail, scatterTrainCars, pickTankerEnt, tankerThrowCount,
     pickUpCat, dropCat, toggleCityCat, setCityCat, cityCatState, cityCatOp,
+    get rescue(){ return rescue; }, cabButton:()=>rescue&&rescue.cabButton(), cabCam:()=>rescue&&rescue.cabCam(),
+    rescueOp:(ev,from)=>rescue&&rescue.cabOp(ev,from), tryGrab:()=>rescue&&rescue.tryGrab(),
+    swapCar, PLAIN_CAR, isWedge,
     get cityCat(){ return cityCatState(); },
     trapDrive, trapsState, armTrap, setTrap, triggerTrap, trapOp,
     get traps(){ return trapsState(); },

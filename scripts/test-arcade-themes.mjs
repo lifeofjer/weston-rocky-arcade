@@ -79,7 +79,7 @@ const EXPECTED = [
   'games/crash-ten.html',
   'games/cat-city.html',
   'games/train-crash-3d.html',
-  'games/rail-city-3d.html?v=play17',
+  'games/rail-city-3d.html?v=play18',
   'games/crash-test-3d.html?v=play9',
   'games/race-city-3d.html?v=race10',
   'games/cat-life-city-3d.html?v=cat5',

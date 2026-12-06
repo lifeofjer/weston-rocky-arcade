@@ -250,6 +250,7 @@ export function installKit(ctx){
     if(ev.kind === 'derail' && isHost() && ctx.forceDerail) ctx.forceDerail(from);
     if(ev.kind === 'cityCat' && isHost() && ctx.cityCatOp){ ctx.cityCatOp(ev.op, from || ev.pid); return; }
     if(ev.kind === 'trap' && isHost() && ctx.trapOp){ ctx.trapOp(ev.id, from || ev.pid); return; }
+    if((ev.kind === 'cab' || ev.kind === 'cat' || ev.kind === 'scanner') && ctx.rescueOp){ ctx.rescueOp(ev, from || ev.pid); return; }
   }
 
   function tagPlayer(it, victim){
