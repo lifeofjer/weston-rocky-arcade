@@ -131,6 +131,8 @@ button:hover,.btn:hover{border-color:#ff4040}
 #padCab{background:#e0b33a;color:#111;min-width:120px}
 #padGrab{background:#5cff7a;color:#111;min-width:120px}
 #padCab.hidden,#padGrab.hidden{display:none!important}
+#padWork{background:#f0c400;color:#111;min-width:120px}
+#padWork.hidden{display:none!important}
 #rescueHud{position:absolute;left:12px;top:190px;background:rgba(0,0,0,.6);border:3px solid #e0b33a;padding:6px 10px;font-weight:bold;font-size:14px;line-height:1.5;box-shadow:4px 4px 0 #000;z-index:4;pointer-events:none;max-width:260px}
 #rescueHud.hidden{display:none!important}
 #rhRides{color:#ffd76a}
@@ -141,6 +143,19 @@ button:hover,.btn:hover{border-color:#ff4040}
 #rhArrow{display:inline-block;font-size:20px;color:#ff7ad9;text-shadow:2px 2px 0 #000}
 #scanHud{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);background:#0d2a3a;border:3px solid #30d0ff;color:#bff3ff;padding:6px 14px;font-weight:bold;font-size:17px;z-index:5;box-shadow:4px 4px 0 #000;pointer-events:none;letter-spacing:1px;white-space:nowrap}
 #scanHud.hidden{display:none!important}
+#tornPathLab{position:absolute;right:14px;top:200px;max-width:220px;background:#2a0c00;border:3px solid #ff5a18;color:#ffe14a;padding:6px 10px;font-weight:bold;font-size:13px;z-index:5;box-shadow:4px 4px 0 #000;pointer-events:none;line-height:1.35;text-align:center}
+#tornPathLab.hidden{display:none!important}
+#catWin{position:fixed;inset:0;background:rgba(8,10,30,.62);z-index:21;display:flex;align-items:center;justify-content:center;pointer-events:auto}
+#catWin.hidden{display:none!important}
+#catWin .box{background:#111428;border:4px solid #ffd21e;padding:22px 28px;text-align:center;box-shadow:8px 8px 0 #000;max-width:92vw}
+#catWin h2{margin:0 0 8px;color:#ffd21e;font-size:clamp(28px,6vw,52px);text-shadow:4px 4px 0 #000}
+#catWin p{margin:0 0 10px;color:#fff;font-size:18px}
+#catWinBest{color:#7cff96;font-weight:bold;margin-bottom:12px;min-height:1.2em}
+#catWinAgain{background:#4cff6a;color:#111;font-size:22px;padding:10px 22px}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:22;overflow:hidden}
+#confetti.hidden{display:none!important}
+#confetti i{position:absolute;top:-16px;width:10px;height:14px;border:2px solid #000;animation:confFall 2.8s linear forwards}
+@keyframes confFall{to{transform:translateY(110vh) rotate(420deg);opacity:0}}
 body.touch #pads, #pads.show{display:block!important}
 @media (hover:hover) and (pointer:fine){#pads{display:none}}
 @media (hover:none), (pointer:coarse){#pads{display:block}}
@@ -153,6 +168,7 @@ body.touch #pads, #pads.show{display:block!important}
   <div id="hpWrap" class="hidden"><div id="hpLabel">CAR</div><div id="hpBar"><div id="hpFill"></div></div><div id="hpStage">OK</div></div>
   <div id="tornWarn" class="hidden">TORNADO NEARBY!</div>
   <div id="tornArrow" class="hidden">▲</div>
+  <div id="tornPathLab" class="hidden">TORNADO HEADING</div>
   <div id="catBoard" class="hidden">CAT ON BOARD</div>
   <div id="catPaw" class="hidden">🐾</div>
   <div id="catArrow" class="hidden">▲</div>
@@ -179,7 +195,7 @@ body.touch #pads, #pads.show{display:block!important}
 <div id="sel">
   <h1>RAIL CITY 3D</h1>
   <div class="by">by Weston and Rocky</div>
-  <p>Drive anywhere in a giant 3D city. No race, just drive! A huge diesel freight train comes through the crossings. Park on the tracks and... CRUNCH! Sometimes the train jumps the tracks! Police Volt Wedge trucks patrol the streets. Giant cartoon mouse traps SNAP on the roads — mash gas to break free! Crash, and the Cat City tabby runs to the 100-level garage for a new car. The orange tabby wanders the streets — pick it up (P) and drive it away from a tornado! Gold Robo-Cabs drive themselves to Robo-Cab Stops — hop out and press B to ride one. In a tornado, stray cats yell HELP! Scoop them up (P) and drive them to a paw-print Cat Shelter. The Storm Scanner truck plants its legs and reads the tornado's speed. The Volt Wedge is tornado-proof! Host opens City Control (C) to set traffic, crashes, tornado, and snow — both players see the same city.</p>
+  <p>Drive anywhere in a giant 3D city. No race, just drive! A huge diesel freight train comes through the crossings. Park on the tracks and... CRUNCH! Sometimes the train jumps the tracks! Police Volt Wedge trucks patrol the streets. Giant cartoon mouse traps SNAP on the roads — mash gas to break free! Crash, and the Cat City tabby runs to the 100-level garage for a new car. The orange tabby wanders the streets — pick it up (P) and drive it away from a tornado! Gold Robo-Cabs drive themselves to Robo-Cab Stops — hop out and press B to ride one. In a tornado, stray cats yell HELP! Scoop them up (P) and drive them to a paw-print Cat Shelter. The Storm Scanner truck plants its legs and reads the tornado's speed, and a red path shows where the tornado is heading. Rescue exactly 16 stray cats. The Volt Wedge is tornado-proof! Host opens City Control (C) to set traffic, crashes, tornado, and snow — both players see the same city.</p>
   <div style="color:#ffd21e;font-weight:bold;margin-top:6px">PICK YOUR CAR (arrows + ENTER):</div>
   <div id="grid"></div>
   <div><button id="go" class="pe">▶ DRIVE!</button> <button id="ptOpen" class="pe">PLAY TOGETHER</button> <a href="../index.html" style="color:#7cf;margin-left:12px">← arcade</a></div>
@@ -230,11 +246,14 @@ body.touch #pads, #pads.show{display:block!important}
     <button id="padPick" class="pe hidden">PICK UP</button>
     <button id="padGrab" class="pe hidden">GRAB CAT</button>
     <button id="padCab" class="pe hidden">ROBO-CAB</button>
+    <button id="padWork" class="pe hidden">DRIVE PLOW</button>
     <button id="padJump" class="pe" style="background:#4cff6a">JUMP</button>
     <button id="padBrake" class="pe">BRAKE</button>
     <button id="padHorn" class="pe">HORN</button>
   </div>
 </div>
+<div id="catWin" class="hidden"><div class="box"><h2>ALL CATS SAFE!</h2><p>16 kitties cozy in the shelters</p><div id="catWinBest"></div><button id="catWinAgain" class="pe">PLAY AGAIN</button></div></div>
+<div id="confetti" class="hidden"></div>
 <div id="loading">Rocky is building the city... wait wait</div>
 <div id="err" class="hidden"></div>
 <script>
@@ -245,9 +264,9 @@ window.addEventListener('error', function(ev){ (window.RC_ERRS = window.RC_ERRS 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { installKit } from './rail-city-kit.js?v=play18'; // tabby-cat + shared world + per-type car LOD + guest collide
-import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play18';
-import { installRailCityControl } from './rail-city-control.js?v=play18';
+import { installKit } from './rail-city-kit.js?v=play19'; // tabby-cat + shared world + per-type car LOD + guest collide
+import { makeRoster, TYPE as SHARED_TYPE, carKind as sharedKind, createVehicleSystem } from './arcade-cars.js?v=play19';
+import { installRailCityControl } from './rail-city-control.js?v=play19';
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3;
 const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -931,6 +950,7 @@ function carCars(){
 const keys={}; let mode='select', shake=0, slow=null, slowCool=0, popT=0, wreckedT=0, formDrive='car', kitty=null;
 const _F=new V3(), _R=new V3();
 function drivePlayer(e,dt){ if(window.RC_CTRL && window.RC_CTRL.form==='cat') return;
+  if(window.RC_CTRL && window.RC_CTRL.workRide) return;
   if(e.tornadoCaught) return;
   if(window.RC_CTRL && window.RC_CTRL.trapDrive && window.RC_CTRL.trapDrive(e,dt)) return;
   const d=e.def, inp=mode==='play';
@@ -946,7 +966,15 @@ function drivePlayer(e,dt){ if(window.RC_CTRL && window.RC_CTRL.form==='cat') re
   else vf-=Math.sign(vf)*Math.min(Math.abs(vf),(1.6+Math.abs(vf)*.012)*dt);
   if(vf>top) vf-=(vf-top)*Math.min(1,dt*2);
   if(hb) vf-=Math.sign(vf)*Math.min(Math.abs(vf),8*dt);
-  vl*=Math.exp(-(hb?1.0:d.grip*(wl>=4?1:.5))*dt);
+  let gripK=d.grip*(wl>=4?1:.5);
+  const ice=window.RC_CTRL&&window.RC_CTRL.iceSlip?window.RC_CTRL.iceSlip(e.G.position.x,e.G.position.z):0;
+  if(ice>0){
+    gripK*=(1-0.72*Math.min(1,ice));
+    vf*=Math.exp(-0.15*ice*dt);
+    e.yaw+=e.steer*turn*0.35*ice*dt*Math.sign(e.fwd||1);
+    if(!lf&&!rt) e.yaw+=(Math.sin(performance.now()/400)*0.25)*ice*dt;
+  }
+  vl*=Math.exp(-(hb?1.0:gripK)*dt);
   e.V.copy(_F).multiplyScalar(vf).addScaledVector(_R,vl); e.fwd=vf; e.lat=vl; e.thr=up?1:0;
   const P=e.G.position; if(e.vy==null) e.vy=0;
   const gy=groundY(P.x,P.z);
@@ -1168,6 +1196,10 @@ function updateCam(rdt){
     setFov(cap?50:56, rdt);
     return;
   }
+  { const wc=window.RC_CTRL && window.RC_CTRL.workCam && window.RC_CTRL.workCam(); if(wc){
+    const F=new V3(Math.sin(wc.yaw),0,Math.cos(wc.yaw)), C=new V3(wc.x,0,wc.z);
+    const want=C.clone().addScaledVector(F,-14); want.y=6.2;
+    camera.position.lerp(want,1-Math.pow(.02,rdt)); camLook.lerp(C.clone().addScaledVector(F,4).setY(1.4),1-Math.pow(.01,rdt)); camera.lookAt(camLook); setFov(58,rdt); return; } }
   { const cc=window.RC_CTRL && window.RC_CTRL.cabCam && window.RC_CTRL.cabCam(); if(cc){
     const F=new V3(Math.sin(cc.yaw),0,Math.cos(cc.yaw)), C=new V3(cc.x,0,cc.z);
     const want=C.clone().addScaledVector(F,-11); want.y=5.2;
@@ -1190,7 +1222,7 @@ function setFov(f,rdt){ camera.fov+=(f-camera.fov)*Math.min(1,rdt*3); camera.upd
 
 // ================= HUD / MINIMAP =================
 function popup(html){ $('pop').innerHTML=html; $('pop').style.opacity=1; popT=2; }
-function setHelp(){ $('help').innerHTML='<b>↑↓←→ / WASD</b> drive · <b>SPACE</b> handbrake · <b>H</b> horn · <b>C</b> City Control · <b>V</b> camera · <b>E</b> hop out · <b>P</b> pick up cat / scoop stray cats · <b>B</b> Robo-Cab at a gold stop · <b>F</b> FPS<br><b>N</b> car on tracks · <b>T</b> call train · <b>X</b> derail train · <b>R</b> reset · mouse traps SNAP — mash gas · yellow ramps JUMP · <b>PLAY TOGETHER</b> Tag / Derail Race'; }
+function setHelp(){ $('help').innerHTML='<b>↑↓←→ / WASD</b> drive · <b>SPACE</b> handbrake · <b>H</b> horn · <b>C</b> City Control · <b>V</b> camera · <b>E</b> hop out · <b>P</b> pick up cat / scoop stray cats · <b>B</b> Robo-Cab at a gold stop · <b>F</b> FPS<br><b>N</b> car on tracks · <b>T</b> call train · <b>X</b> derail train · <b>R</b> reset · mouse traps SNAP — mash gas · yellow ramps JUMP · tornado path shows where it is heading · 16 stray cats · snow, icy roads, snowplows + salt trucks · <b>L</b> drive a plow or salt truck · <b>PLAY TOGETHER</b> Tag / Derail Race'; }
 const mg=$('mini').getContext('2d'); let miniT=0;
 function drawMini(){ const c=focus(), yaw=me?me.yaw:0, S=.3, Fx=Math.sin(yaw), Fz=Math.cos(yaw), Rx=-Fz, Rz=Fx;
   const T=(x,z)=>{ const dx=x-c.x, dz=z-c.z; return [90+(dx*Rx+dz*Rz)*S, 90-(dx*Fx+dz*Fz)*S]; };
@@ -1209,6 +1241,8 @@ function drawMini(){ const c=focus(), yaw=me?me.yaw:0, S=.3, Fx=Math.sin(yaw), F
     { const sc=RS.scanner, a=T(sc.x,sc.z); mg.fillStyle='#30d0ff'; mg.fillRect(a[0]-2.5,a[1]-2.5,5,5); }
     for(const s of RS.strays){ if(s.st==='carried') continue; const a=T(s.x,s.z); mg.fillStyle='#ff7ad9'; mg.beginPath(); mg.arc(a[0],a[1],2.5,0,7); mg.fill(); } }
   if(window.RC_CTRL && window.RC_CTRL.traps){ for(const tr of window.RC_CTRL.traps){ const a=T(tr.x,tr.z); mg.fillStyle=tr.sprung?'#6b4018':'#c48a3a'; mg.fillRect(a[0]-2,a[1]-2,4,4); } }
+  if(window.RC_CTRL && window.RC_CTRL.xmas && window.RC_CTRL.xmas.on){ const X=window.RC_CTRL.xmas; if(X.ice){ for(const i of X.ice){ if(i.life<=0.05) continue; const a=T(i.x,i.z); mg.fillStyle='rgba(160,210,240,0.85)'; mg.beginPath(); mg.arc(a[0],a[1],5,0,7); mg.fill(); } } if(X.plows){ for(const t of X.plows){ const a=T(t.G.position.x,t.G.position.z); mg.fillStyle='#ee7a12'; mg.fillRect(a[0]-3,a[1]-3,6,6); } } if(X.salts){ for(const t of X.salts){ const a=T(t.G.position.x,t.G.position.z); mg.fillStyle='#f0c400'; mg.fillRect(a[0]-3,a[1]-3,6,6); } } }
+    if(window.RC_CTRL && window.RC_CTRL.pathState){ const P=window.RC_CTRL.pathState(); if(P && P.visible && P.pts && P.pts.length>1){ mg.save(); mg.strokeStyle=P.locked?'#ff2a00':'#ff8040'; mg.globalAlpha=P.locked?0.95:0.55; mg.lineWidth=P.locked?3.4:2.2; mg.lineJoin='round'; mg.lineCap='round'; mg.beginPath(); P.pts.forEach((q,i)=>{ const a=T(q.x,q.z); i?mg.lineTo(a[0],a[1]):mg.moveTo(a[0],a[1]); }); mg.stroke(); const tip=P.pts[P.pts.length-1], mid=P.pts[Math.max(0,P.pts.length-4)], a=T(tip.x,tip.z), b=T(mid.x,mid.z), ang=Math.atan2(a[1]-b[1], a[0]-b[0]); mg.translate(a[0],a[1]); mg.rotate(ang); mg.fillStyle=P.locked?'#ff2a00':'#ff8040'; mg.globalAlpha=1; mg.beginPath(); mg.moveTo(7,0); mg.lineTo(-5,5); mg.lineTo(-5,-5); mg.closePath(); mg.fill(); mg.restore(); } }
   mg.fillStyle='#ffd21e'; mg.strokeStyle='#000'; mg.lineWidth=2; mg.beginPath(); mg.moveTo(90,81); mg.lineTo(96,97); mg.lineTo(84,97); mg.closePath(); mg.fill(); mg.stroke(); mg.restore(); }
 function hud(){ const sp=me&&me.mode==='drive'?me.V.length():0, mph=Math.round(sp*2.237); $('mph').textContent=mph; $('arc').style.strokeDashoffset=100-Math.min(100,mph/220*100);
   $('sw').textContent=wreckCount; $('sh').textContent=bigHit; const X=nearestX(focus()), d=sMod(X.s-train.s);
@@ -1229,7 +1263,7 @@ function startPlay(){ audio(); if(mode==='play') return; mode='play'; $('sel').c
   let x=-3.3, z=-45, yaw=0;
   if(me){ const P=me.G.position; if(me.mode==='drive'||me.crush<.3){ x=P.x; z=P.z; yaw=me.yaw; if(me.crush<.05) removeCar(me); else { me.mode='parked'; me.fwd=0; } } else { const r=respawnSpot(P); x=r.x; z=r.z; yaw=r.yaw; } }
   spawnPlayer(sel,x,z,yaw); if(!started){ started=true; if(!(window.RC_KIT && window.RC_KIT.netOn() && !window.RC_KIT.isHost())) firstScene(); } setHelp();
-  if($('cityBtn')) $('cityBtn').classList.remove('hidden'); if($('hpWrap')) $('hpWrap').classList.remove('hidden'); if(window.RC_CTRL) window.RC_CTRL.paintHp(); }
+  if($('cityBtn')) $('cityBtn').classList.remove('hidden'); if($('hpWrap')) $('hpWrap').classList.remove('hidden'); if(window.RC_CTRL){ window.RC_CTRL.paintHp(); if(window.RC_CTRL.onStartPlay) window.RC_CTRL.onStartPlay(); } }
 function spawnPlayer(ci,x,z,yaw){ me=newCar(ci,x,z,yaw,'drive'); me.fwd=0; me.hp=100; me.totaled=false; me._inc=false; wreckedT=0; formDrive='car';
   if(kitty) kitty.visible=false; if($('padHop')) $('padHop').textContent='HOP OUT';
   $('prompt').classList.add('hidden'); $('vname').textContent='🚗 '+ROSTER[ci].name; camera.position.copy(me.G.position).add(new V3(-Math.sin(yaw)*12,5,-Math.cos(yaw)*12));
@@ -1237,7 +1271,7 @@ function spawnPlayer(ci,x,z,yaw){ me=newCar(ci,x,z,yaw,'drive'); me.fwd=0; me.hp
 function respawnSpot(P){ let best=null; for(const c of GX){ if(Math.abs(P.x-c)<60){ const z=Math.abs(P.z-RZ)<20?RZ-30:clamp(P.z,-CITY+10,CITY-10); const cand={x:c-3.3,z,yaw:0}; if(!best || Math.abs(cand.x-P.x)<Math.abs(best.x-P.x)) best=cand; } } return best||{x:-3.3,z:-45,yaw:0}; }
 let started=false;
 function firstScene(){ train.s=sMod(XMAP[0].s-24*16); train.v=24; placeTrain(); newCar(pick(TRAFFIC),rand(-2,2),RZ,(Math.random()<.5?0:Math.PI),'parked'); spawnWaiting(0); for(let k=0;k<18;k++) spawnAI(focus(),40,280); for(let k=0;k<5;k++) spawnAI(focus(),50,320,POLICE_CYBER); say(pick(LINES.start)); }
-function toSelect(){ if(window.RC_KIT) window.RC_KIT.endRescueCleanup(); if(window.RC_CTRL) window.RC_CTRL.closePanel(); mode='select'; $('sel').classList.remove('hidden'); $('selName').classList.remove('hidden'); ['vname','stats','mini','speedo','help','prompt','cityBtn','hpWrap','tornWarn','tornArrow','catBoard','catPaw','catArrow','rescueHud','scanHud'].forEach(id=>$(id)&&$(id).classList.add('hidden')); if(me&&me.mode==='drive'){ me.V.set(0,0,0); me.fwd=0; } setSel(sel); }
+function toSelect(){ if(window.RC_KIT) window.RC_KIT.endRescueCleanup(); if(window.RC_CTRL) window.RC_CTRL.closePanel(); mode='select'; $('sel').classList.remove('hidden'); $('selName').classList.remove('hidden'); ['vname','stats','mini','speedo','help','prompt','cityBtn','hpWrap','tornWarn','tornArrow','catBoard','catPaw','catArrow','rescueHud','scanHud','tornPathLab','catWin','confetti','padWork'].forEach(id=>$(id)&&$(id).classList.add('hidden')); if(me&&me.mode==='drive'){ me.V.set(0,0,0); me.fwd=0; } setSel(sel); }
 function resetAll(){ if(window.RC_KIT) window.RC_KIT.endRescueCleanup(); for(const e of [...ents]) if(!e.isTrain && !e.net) removeCar(e); if(train.derailed) restoreTrain(); for(const d of loose) scene.remove(d.o); loose.length=0; SH.list.length=0; SH.dirty=true; SPARK.p=[]; FIRE.p=[]; SMOKE.p=[];
   wreckCount=0; bigHit=0; me=null; slow=null; $('slow').classList.add('hidden'); $('bars').classList.add('hidden'); spawnPlayer(sel,-3.3,-45,0); firstScene(); say(pick(LINES.reset)); }
 function spawnOnTracks(force){ const X=nearestX(focus()); const ci=force!=null?force:Math.random()<.15?pick(BIGS):pick(TRAFFIC); const yaw=(Math.random()<.5?0:Math.PI)+rand(-.35,.35); const e=newCar(ci,X.x+rand(-3,3),RZ+rand(-.4,.4),yaw,'parked'); say(pick(LINES.stuck)); return e; }
@@ -1256,6 +1290,7 @@ addEventListener('keydown',ev=>{
   else if(ev.code==='KeyE'){ if(window.RC_CTRL){ if(window.RC_CTRL.form==='car') window.RC_CTRL.hopOutCat(); else window.RC_CTRL.hopInCar(); } }
   else if(ev.code==='KeyP'){ if(window.RC_CTRL && window.RC_CTRL.toggleCityCat) window.RC_CTRL.toggleCityCat(); }
   else if(ev.code==='KeyB'){ if(window.RC_CTRL && window.RC_CTRL.cabButton) window.RC_CTRL.cabButton(); }
+  else if(ev.code==='KeyL'){ if(window.RC_CTRL && window.RC_CTRL.workButton) window.RC_CTRL.workButton(); }
   else if(ev.code==='KeyN') spawnOnTracks();
   else if(ev.code==='KeyT'){ callTrain(false); say(pick(LINES.call)); }
   else if(ev.code==='KeyX'){ if(window.RC_KIT && window.RC_KIT.netOn() && !window.RC_KIT.isHost()){ window.RC_KIT.sendDerail(); return; } if(train.derailed) return; const lp=train.parts[0].c, P=focus(); if(Math.hypot(lp.x-P.x,lp.z-P.z)<170) derail(); else { callTrain(true); say('Rocky make train derail at crossing! Watch watch!'); } }
@@ -1265,6 +1300,7 @@ addEventListener('keydown',ev=>{
 addEventListener('keyup',ev=>{ keys[ev.code]=false; });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
 $('go').onclick=()=>startPlay();
+$('padWork')&&($('padWork').onclick=()=>{ if(window.RC_CTRL&&window.RC_CTRL.workButton) window.RC_CTRL.workButton(); });
 { const st=$('stick'), nub=$('nub');
   function stickKeys(x,y){ keys.ArrowUp=y<-.35; keys.ArrowDown=y>.35; keys.ArrowLeft=x<-.35; keys.ArrowRight=x>.35; keys.KeyW=keys.ArrowUp; keys.KeyS=keys.ArrowDown; keys.KeyA=keys.ArrowLeft; keys.KeyD=keys.ArrowRight; }
   function stickAt(e){ const r=st.getBoundingClientRect(), x=(e.clientX-r.left)/r.width*2-1, y=(e.clientY-r.top)/r.height*2-1, l=Math.hypot(x,y)||1, nx=x/Math.max(1,l), ny=y/Math.max(1,l); nub.style.left=(45+nx*32)+'px'; nub.style.top=(45+ny*32)+'px'; stickKeys(nx,ny); }
@@ -1343,6 +1379,9 @@ window.RC_CTRL=installRailCityControl({
   derailTrain:opts=>derail(opts||{}),
   RZ, XS, getCrossings:()=>XING,
   getPid:()=>window.RC_KIT&&window.RC_KIT.myId&&window.RC_KIT.myId()||'local',
+  getKeys:()=>keys,
+  getPlayers:()=>{ const kit=window.RC_KIT, meId=(kit&&kit.myId&&kit.myId())||'local', list=[{id:meId, name:'You'}]; if(kit&&kit.netOn&&kit.netOn()&&kit.remotes){ for(const r of kit.remotes.values()) list.push({id:r.id, name:r.name||'Friend'}); } return list; },
+
   sparks,
   snapSnd:()=>{ tone(920,.05,'square',.14,0,180); tone(110,.2,'sawtooth',.18,.04,40); nz(.12,.32,1600,70); },
 });
@@ -1358,7 +1397,13 @@ window.RC={ get mode(){ return mode; }, startPlay, setSel, callTrain, derail, sp
   openCity:()=>window.RC_CTRL.openPanel(), closeCity:()=>window.RC_CTRL.closePanel(),
   setTraffic:v=>window.RC_CTRL.setTraffic(v), setTrafficSpeed:v=>window.RC_CTRL.setTrafficSpeed(v), setTrafficCrashes:v=>window.RC_CTRL.setTrafficCrashes(v),
   forceAiCrash:()=>window.RC_CTRL.forceAiCrash(), spawnTornado:(ef,x,z)=>window.RC_CTRL.spawnTornado(ef, false, x, z), stopTornado:()=>window.RC_CTRL.stopTornado(),
+  get tornadoPath(){ return window.RC_CTRL.pathState(); }, playAgainCats:()=>window.RC_CTRL.playAgainCats(),
+  setTornadoSteer:opts=>window.RC_CTRL.setTornadoSteer(opts),
   setSnow:on=>window.RC_CTRL.setSnow(!!on,false), setRain:on=>window.RC_CTRL.setRain(!!on,false),
+  setAutoSnow:on=>window.RC_CTRL.setAutoSnow(!!on),
+  workButton:()=>window.RC_CTRL.workButton && window.RC_CTRL.workButton(),
+  get weather(){ return window.RC_CTRL.weatherState && window.RC_CTRL.weatherState(); },
+  iceSlip:(x,z)=>window.RC_CTRL.iceSlip?window.RC_CTRL.iceSlip(x,z):0,
   applyDamage:(n,why)=>{ const e=me; return window.RC_CTRL.applyDamage(e,n,why); },
   get health(){ return me&&me.hp!=null?me.hp:100; }, get totaled(){ return !!(me&&me.totaled); },
   get incidents(){ return window.RC_CTRL.incidents; }, get tornado(){ return window.RC_CTRL.tornado; },

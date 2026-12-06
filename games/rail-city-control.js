@@ -1,7 +1,7 @@
 // Rail City 3D City Control: host-synced traffic, weather, tornado, responders, damage.
 import { makeCat } from '../shared/tabby-cat.js';
-import { installChristmasCity } from '../shared/christmas-city.js?v=play18';
-import { installRailCityRescue } from './rail-city-rescue.js?v=play18';
+import { installChristmasCity } from '../shared/christmas-city.js?v=play19';
+import { installRailCityRescue } from './rail-city-rescue.js?v=play19';
 
 export const SAVE_KEY = 'railCity3d';
 export const REPAIR_COST = 20;
@@ -63,6 +63,10 @@ export function installRailCityControl(ctx){
   const debris = [];
   let rainPts = null;
   let xmas = null;
+  let snowPops = {plow:false, salt:false, ice:false};
+  let workRide = null;
+  let autoSnow = true;
+  let playT = 0, snowRoll = 180;
   let crashT = 0;
   let coins = 40;
   let lastBroadcast = 0;
@@ -176,6 +180,7 @@ export function installRailCityControl(ctx){
         on:true, ef:tornado.ef, x:+tornado.x.toFixed(1), z:+tornado.z.toFixed(1),
         vx:+tornado.vx.toFixed(2), vz:+tornado.vz.toFixed(2),
         heading:+(tornado.heading||0).toFixed(2),
+        path: pathPts.map(p=>({x:+p.x.toFixed(1), z:+p.z.toFixed(1), t:p.t})),
       } : {on:false},
       incidents: incidents.map(inc=>({
         id:inc.id, x:+inc.x.toFixed(1), z:+inc.z.toFixed(1), t:+inc.t.toFixed(1),
@@ -190,6 +195,7 @@ export function installRailCityControl(ctx){
       cityCat: packCityCat(),
       traps: packTraps(),
       rescue: rescue ? rescue.pack() : undefined,
+      weather: xmas && xmas.pack ? xmas.pack() : null,
     };
   }
 
@@ -200,6 +206,7 @@ export function installRailCityControl(ctx){
     city.crashes = !!snap.crashes;
     if(!!snap.snow !== city.snow) setSnow(!!snap.snow, true);
     else city.snow = !!snap.snow;
+    if(snap.weather && xmas && xmas.apply) xmas.apply(snap.weather);
     if(!!snap.rain !== city.rain) setRain(!!snap.rain, true);
     else city.rain = !!snap.rain;
     if(snap.tornadoEf!=null) city.tornadoEf = clamp(snap.tornadoEf|0,0,6);
@@ -269,7 +276,7 @@ export function installRailCityControl(ctx){
         <button id="cityStopTornado" type="button">STOP TORNADO</button>
       </div>
       <div class="cityRow">
-        <label><input id="citySnow" type="checkbox" ${city.snow?'checked':''}> Snow <small>Flakes + snowplows clear the roads. Host turns it on for everyone.</small></label>
+        <label><input id="citySnow" type="checkbox" ${city.snow?'checked':''}> Snow <small>Flakes, icy patches, snowplows and a salt truck. Can also start on its own.</small></label>
       </div>
       <div class="cityRow">
         <label><input id="cityRain" type="checkbox" ${city.rain?'checked':''}> Rain <small>A little shower. Cheap and splashy.</small></label>
@@ -355,18 +362,25 @@ export function installRailCityControl(ctx){
   function setSnow(on, fromNet){
     city.snow=!!on;
     if(xmas && xmas.dispose){ xmas.dispose(); xmas=null; }
-    xmas = installChristmasCity(THREE, {
+    xmas = on ? installChristmasCity(THREE, {
       scene, worldRoot: scene,
       roads: railRoads(),
       routes: railPlows(),
       groundSize: (CITY||430)*2+80,
-      force: !!on,
+      force: true,
       tablet: (typeof navigator!=='undefined' && (navigator.maxTouchPoints||0)>1),
-    });
+      saltTrucks: true,
+      ice: true,
+      icePatches: 12,
+      skipZ: (typeof RZ==='number'?RZ:30),
+    }) : null;
+    snowPops = {plow:false, salt:false, ice:false};
+    workRide = null;
     persist();
     if(!fromNet) broadcast(true);
     paintPanel();
-    return city.snow;
+    if(on && !fromNet) say('Snow is falling! Plows push piles, salt melts the ice. Amaze, friend!');
+    return !!(xmas && xmas.on);
   }
   function setRain(on, fromNet){
     city.rain=!!on;
@@ -386,6 +400,84 @@ export function installRailCityControl(ctx){
     paintPanel();
     return city.rain;
   }
+
+  function workInput(){
+    const keys=(typeof ctx.getKeys==='function'&&ctx.getKeys())||{};
+    const up=keys.ArrowUp||keys.KeyW, dn=keys.ArrowDown||keys.KeyS, lf=keys.ArrowLeft||keys.KeyA, rt=keys.ArrowRight||keys.KeyD;
+    const steer=(lf?1:0)-(rt?1:0);
+    let fwd=workRide?workRide.fwd||0:0;
+    if(up) fwd=Math.min(16, fwd+18*0.05+ (workRide?0:0));
+    // driveTruck does its own accel from input.fwd target
+    const want=up?14:dn?-6:0;
+    return {steer, fwd:want};
+  }
+  function tickSnowPops(){
+    if(!(xmas&&xmas.on)) return;
+    const me=getMe&&getMe(); if(!me||!me.G) return;
+    const x=me.G.position.x, z=me.G.position.z;
+    const slip=xmas.slipAt?xmas.slipAt(x,z):0;
+    const ice=xmas.iceAt?xmas.iceAt(x,z):0;
+    if(!snowPops.ice && ice>0.35){
+      snowPops.ice=true;
+      popup('ICY ROAD!<small>slippery - go easy</small>');
+      say('Icy road! Slippery — go easy, friend.');
+    }
+    if(xmas.nearestTruck){
+      const t=xmas.nearestTruck(x,z,16);
+      if(t && t.kind==='plow' && !snowPops.plow){
+        snowPops.plow=true;
+        popup('SNOWPLOW!<small>pushing snow into piles</small>');
+        say('Snowplow! Pushing snow into piles.');
+      }
+      if(t && t.kind==='salt' && !snowPops.salt){
+        snowPops.salt=true;
+        popup('SALT TRUCK!<small>salt melts the ice</small>');
+        say('Salt truck! Salt melts the ice.');
+      }
+    }
+    const pw=$('padWork');
+    if(pw){
+      const near=xmas.nearestTruck && xmas.nearestTruck(x,z,10);
+      const show=!!(workRide || (near && !near.driven));
+      pw.classList.toggle('hidden', !show);
+      if(show) pw.textContent=workRide?(workRide.kind==='salt'?'EXIT SALT':'EXIT PLOW'):(near.kind==='salt'?'DRIVE SALT':'DRIVE PLOW');
+    }
+  }
+  function hopOnWork(){
+    if(!(xmas&&xmas.on)) return false;
+    if(workRide){ hopOffWork(); return true; }
+    const me=getMe&&getMe(); if(!me||!me.G) return false;
+    const t=xmas.nearestTruck(me.G.position.x, me.G.position.z, 10);
+    if(!t || t.driven) return false;
+    workRide=t; t.driven=true;
+    me.mode='parked'; me.fwd=0; if(me.V) me.V.set(0,0,0); me.G.visible=false;
+    if(t.kind==='salt'){ popup('SALT TRUCK!<small>salt melts the ice</small>'); say('You are driving the salt truck! Spray the ice.'); }
+    else { popup('SNOWPLOW!<small>pushing snow into piles</small>'); say('You are driving the snowplow! Push snow into piles.'); }
+    if(hostOk()) broadcast(true);
+    return true;
+  }
+  function hopOffWork(){
+    const me=getMe&&getMe();
+    if(workRide){
+      workRide.driven=false;
+      if(me&&me.G){
+        me.G.position.x=workRide.G.position.x+Math.sin(workRide.yaw)*-6;
+        me.G.position.z=workRide.G.position.z+Math.cos(workRide.yaw)*-6;
+        me.G.position.y=me.com||0.5;
+        me.yaw=workRide.yaw;
+        me.G.visible=true; me.mode='drive';
+      }
+    }
+    workRide=null;
+    const pw=$('padWork'); if(pw) pw.classList.add('hidden');
+    if(hostOk()) broadcast(true);
+    return true;
+  }
+  function workCam(){
+    if(!workRide||!workRide.G) return null;
+    return {x:workRide.G.position.x, z:workRide.G.position.z, yaw:workRide.yaw, kind:workRide.kind};
+  }
+  function iceSlip(x,z){ return (xmas&&xmas.on&&xmas.slipAt)?xmas.slipAt(x,z):0; }
 
   // ---------- tornado ----------
   // Thrown-ball: capture in the funnel → launch tangent+out+up → constant-G arc → land.
@@ -495,8 +587,10 @@ export function installRailCityControl(ctx){
     const lab=EF_LABELS[e];
     popup('TORNADO!<small>'+lab.name+(e===6?' · made-up mega level':'')+'</small>');
     say(e>=5 ? 'Tornado! The car is going to FLY!' : e>=3 ? 'Tornado! Hold on for a hop!' : 'Tornado! Windy!');
+    pathInfo.popAt=2.15; pathInfo.popped=false;
     if(!fromNet) broadcast(true);
     paintPanel();
+    updateTornadoPath(0);
     paintTornadoHud();
     return tornado;
   }
@@ -513,6 +607,7 @@ export function installRailCityControl(ctx){
     if(!tornado) return false;
     if(tornado.mesh && tornado.mesh.parent) tornado.mesh.parent.remove(tornado.mesh);
     tornado=null;
+    hideTornadoPath();
     releaseCaughtCars();
     paintTornadoHud();
     if(!fromNet){ popup('Tornado gone<small>sky is calm</small>'); broadcast(true); }
@@ -782,8 +877,224 @@ export function installRailCityControl(ctx){
     }
   }
 
+  // Honest tornado forecast: same seek + bound bounce as the real tick,
+  // with heading wander set to its mean (0). Horizon is 12 seconds.
+  const PATH_T = 12;
+  const PATH_DT = 0.25;
+  const NS_STREETS = {
+    '-420':'West Loop','-360':'Pine St','-300':'Oak Ave','-240':'Maple St',
+    '-180':'Hill St','-120':'Park Ave','-60':'Elm St','0':'Main St',
+    '60':'Market St','120':'Depot St','180':'Cedar St','240':'River St',
+    '300':'Lake Ave','360':'Grove St','420':'East Loop',
+  };
+  const EW_STREETS = {
+    '-420':'South Loop','-360':'Farm Rd','-300':'Meadow Rd','-240':'Creek Rd',
+    '-180':'Bridge Rd','-120':'Station Rd','-60':'Track Rd','0':'Center St',
+    '60':'Garden Rd','120':'School Rd','180':'Ridge Rd','240':'Forest Rd',
+    '300':'Pond Rd','360':'Trail Rd','420':'North Loop',
+  };
+  let pathGroup=null, pathGeo=null, pathMesh=null, pathGlow=null, pathArrow=null, pathSprite=null;
+  let pathPts=[];
+  let pathInfo={heading:'', eta:0, street:'', locked:false, visible:false, popAt:0, popped:false};
+  function stepTornadoPose(p, dt, pts, ef, jitter){
+    const t=clamp(ef|0,0,6)/6;
+    const wander=lerp(6, 13, t);
+    const seek=lerp(0.7, 2.2, t);
+    let nx=0, nz=0;
+    if(pts && pts.length){
+      let best=pts[0], bd=Infinity;
+      for(const q of pts){ const d=Math.hypot(q.x-p.x, q.z-p.z); if(d<bd){ bd=d; best=q; } }
+      const nd=bd||1;
+      nx=(best.x-p.x)/nd; nz=(best.z-p.z)/nd;
+    }
+    p.heading=(p.heading||0)+(jitter||0);
+    p.vx = Math.sin(p.heading)*wander + nx*seek;
+    p.vz = Math.cos(p.heading)*wander + nz*seek;
+    p.x += p.vx*dt;
+    p.z += p.vz*dt;
+    const lim=CITY-30;
+    if(Math.abs(p.x)>lim){ p.heading+=Math.PI; p.x=clamp(p.x,-lim,lim); }
+    if(Math.abs(p.z)>lim){ p.heading+=Math.PI; p.z=clamp(p.z,-lim,lim); }
+  }
+  function compass8(vx, vz){
+    const ang=Math.atan2(vx, vz); // 0 = +Z north, +pi/2 = +X east
+    const i=((Math.round(ang/(Math.PI/4))%8)+8)%8;
+    return ['N','NE','E','SE','S','SW','W','NW'][i];
+  }
+  function firstStreet(pts){
+    const streets=[];
+    for(const [v,name] of Object.entries(NS_STREETS)) streets.push({axis:'x', v:+v, name});
+    for(const [v,name] of Object.entries(EW_STREETS)) streets.push({axis:'z', v:+v, name});
+    for(let i=1;i<pts.length;i++){
+      for(const s of streets){
+        const a=s.axis==='x'?pts[i-1].x:pts[i-1].z;
+        const b=s.axis==='x'?pts[i].x:pts[i].z;
+        if((a-s.v)*(b-s.v)>0) continue;
+        if(a===b) continue;
+        const start=s.axis==='x'?pts[0].x:pts[0].z;
+        if(Math.abs(start-s.v)<18) continue;
+        const t=pts[i-1].t + PATH_DT * Math.abs(a-s.v)/Math.max(1e-6, Math.abs(b-a));
+        return {street:s.name, t};
+      }
+    }
+    return null;
+  }
+  function predictTornadoPath(seconds){
+    if(!tornado) return [];
+    const horizon=seconds==null?PATH_T:seconds;
+    const pts=playerPositions();
+    const p={x:tornado.x, z:tornado.z, heading:tornado.heading||0, vx:tornado.vx||0, vz:tornado.vz||0};
+    const out=[{x:p.x, z:p.z, t:0}];
+    const n=Math.round(horizon/PATH_DT);
+    for(let i=1;i<=n;i++){
+      stepTornadoPose(p, PATH_DT, pts, tornado.ef, 0);
+      out.push({x:p.x, z:p.z, t:+(i*PATH_DT).toFixed(2)});
+    }
+    return out;
+  }
+  function pathTexture(text){
+    const c=document.createElement('canvas'); c.width=512; c.height=96;
+    const g=c.getContext('2d');
+    g.fillStyle='rgba(20,4,0,0.82)'; g.strokeStyle='#fff'; g.lineWidth=6;
+    g.beginPath(); g.roundRect?g.roundRect(8,8,496,80,22):(g.rect(8,8,496,80)); g.fill(); g.stroke();
+    g.fillStyle='#ffe14a'; g.font='bold 36px Arial Black, Arial, sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+    g.fillText(text, 256, 50);
+    const t=new THREE.CanvasTexture(c);
+    if(THREE.SRGBColorSpace) t.colorSpace=THREE.SRGBColorSpace;
+    return t;
+  }
+  function ensurePathMesh(){
+    if(pathGroup) return;
+    pathGroup=new THREE.Group();
+    const maxN=Math.round(PATH_T/PATH_DT)+2;
+    function ribbon(){
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxN*2*3), 3));
+      const idx=[];
+      for(let i=0;i<maxN-1;i++){
+        const a=i*2, b=a+1, c=a+2, d=a+3;
+        idx.push(a,b,c, b,d,c);
+      }
+      geo.setIndex(idx);
+      return geo;
+    }
+    const mat=new THREE.MeshBasicMaterial({color:0xff4a18, transparent:true, opacity:.32, depthWrite:false, side:THREE.DoubleSide});
+    pathGeo=ribbon();
+    pathMesh=new THREE.Mesh(pathGeo, mat);
+    pathMesh.frustumCulled=false;
+    pathGroup.add(pathMesh);
+    const gmat=new THREE.MeshBasicMaterial({color:0xffe060, transparent:true, opacity:.0, depthWrite:false, side:THREE.DoubleSide});
+    pathGlow=new THREE.Mesh(ribbon(), gmat);
+    pathGlow.frustumCulled=false;
+    pathGroup.add(pathGlow);
+    const ash=new THREE.Shape();
+    ash.moveTo(0, 8); ash.lineTo(-4.4, -3.8); ash.lineTo(4.4, -3.8); ash.closePath();
+    pathArrow=new THREE.Mesh(new THREE.ShapeGeometry(ash), mat.clone());
+    pathArrow.rotation.x=-Math.PI/2;
+    pathArrow.position.y=0.2;
+    pathGroup.add(pathArrow);
+    pathSprite=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true, depthTest:false}));
+    pathSprite.scale.set(28, 5.4, 1);
+    pathSprite.position.y=6;
+    pathSprite.visible=false;
+    pathGroup.add(pathSprite);
+    pathGroup.visible=false;
+    scene.add(pathGroup);
+  }
+  function writeRibbon(geo, pts, width){
+    const pos=geo.attributes.position.array;
+    const n=pts.length;
+    for(let i=0;i<n;i++){
+      const p=pts[i];
+      const q=i<n-1?pts[i+1]:pts[i-1];
+      let dx=q.x-p.x, dz=q.z-p.z, len=Math.hypot(dx,dz)||1;
+      if(i===n-1){ dx=p.x-q.x; dz=p.z-q.z; len=Math.hypot(dx,dz)||1; }
+      const rx=-dz/len*width, rz=dx/len*width;
+      const o=i*6;
+      pos[o]=p.x-rx; pos[o+1]=0.14; pos[o+2]=p.z-rz;
+      pos[o+3]=p.x+rx; pos[o+4]=0.14; pos[o+5]=p.z+rz;
+    }
+    // degenerate leftover verts
+    const last= (n-1)*6;
+    const maxN=pos.length/6;
+    for(let i=n;i<maxN;i++){
+      pos[i*6]=pos[last]; pos[i*6+1]=0.14; pos[i*6+2]=pos[last+2];
+      pos[i*6+3]=pos[last+3]; pos[i*6+4]=0.14; pos[i*6+5]=pos[last+5];
+    }
+    geo.attributes.position.needsUpdate=true;
+    geo.computeBoundingSphere();
+  }
+  function hideTornadoPath(){
+    if(pathGroup) pathGroup.visible=false;
+    pathPts=[]; pathInfo.visible=false; pathInfo.locked=false;
+    const el=$('tornPathLab'); if(el) el.classList.add('hidden');
+  }
+  function updateTornadoPath(dt){
+    if(!tornado || !(getMode && getMode()==='play')){
+      hideTornadoPath();
+      return;
+    }
+    ensurePathMesh();
+    pathPts=predictTornadoPath(PATH_T);
+    const locked=!!(rescue && rescue.scanner && rescue.scanner.st==='scan');
+    const tip=pathPts[Math.min(pathPts.length-1, 4)];
+    const end=pathPts[pathPts.length-1];
+    const vx=end.x-pathPts[Math.max(0,pathPts.length-4)].x;
+    const vz=end.z-pathPts[Math.max(0,pathPts.length-4)].z;
+    const heading=compass8(tornado.vx, tornado.vz);
+    const cross=firstStreet(pathPts);
+    pathInfo={heading, eta:cross?Math.max(1, Math.round(cross.t)):0, street:cross?cross.street:'', locked, visible:true, popAt:pathInfo.popAt, popped:pathInfo.popped};
+    writeRibbon(pathGeo, pathPts, locked?11:8);
+    writeRibbon(pathGlow.geometry, pathPts, locked?4.2:2.2);
+    pathMesh.material.opacity=locked?0.72:0.30;
+    pathMesh.material.color.setHex(locked?0xff2a00:0xff6a22);
+    pathGlow.material.opacity=locked?0.85:0.22;
+    pathGlow.material.color.setHex(locked?0xfff2a0:0xffb060);
+    pathArrow.material.opacity=locked?0.95:0.45;
+    pathArrow.material.color.copy(pathMesh.material.color);
+    pathArrow.position.set(end.x, 0.22, end.z);
+    pathArrow.rotation.z=Math.atan2(vx, vz);
+    const lab=pathInfo.street
+      ? ('TORNADO HEADING '+heading+' · '+pathInfo.eta+' s to '+pathInfo.street)
+      : ('TORNADO HEADING '+heading);
+    pathSprite.visible=locked;
+    if(locked){
+      const mid=pathPts[Math.floor(pathPts.length*0.45)];
+      pathSprite.position.set(mid.x, 7.2, mid.z);
+      if(pathSprite.userData.text!==lab){
+        if(pathSprite.material.map) pathSprite.material.map.dispose();
+        pathSprite.material.map=pathTexture(lab);
+        pathSprite.material.needsUpdate=true;
+        pathSprite.userData.text=lab;
+      }
+    }
+    pathGroup.visible=true;
+    const hud=$('tornPathLab');
+    if(hud){
+      hud.classList.toggle('hidden', !locked);
+      if(locked) hud.textContent=lab;
+    }
+    if(pathInfo.popAt>0){
+      pathInfo.popAt=Math.max(0, pathInfo.popAt-dt);
+      if(pathInfo.popAt===0 && !pathInfo.popped){
+        pathInfo.popped=true;
+        popup('TORNADO PATH!<small>scanner shows where it\'s going - get out of the way!</small>');
+        say('Tornado path! See where it is heading, friend. Get out of the way!');
+      }
+    }
+  }
+  function pathState(){
+    return {
+      pts: pathPts.map(p=>({x:p.x, z:p.z, t:p.t})),
+      heading: pathInfo.heading, eta: pathInfo.eta, street: pathInfo.street,
+      locked: !!pathInfo.locked, visible: !!pathInfo.visible, bright: !!pathInfo.locked,
+      popped: !!pathInfo.popped, popAt: pathInfo.popAt, horizon: PATH_T,
+    };
+  }
+
   function tickTornado(dt){
     if(!tornado){
+      hideTornadoPath();
       for(const e of ents){
         if(!e) continue;
         if(e.tornadoPhase==='flight' || e.tornadoPhase==='bounce') integrateFlight(e, dt);
@@ -798,31 +1109,11 @@ export function installRailCityControl(ctx){
     tornado.t+=dt;
     const st=efStats(tornado.ef);
     if(hostOk()){
-      const pts=playerPositions();
-      let nx=0, nz=0, nd=0;
-      if(pts.length){
-        let best=pts[0], bd=Infinity;
-        for(const p of pts){
-          const d=Math.hypot(p.x-tornado.x, p.z-tornado.z);
-          if(d<bd){ bd=d; best=p; }
-        }
-        nd=bd||1;
-        nx=(best.x-tornado.x)/nd;
-        nz=(best.z-tornado.z)/nd;
-      }
-      const t=tornado.ef/6;
-      const wander=lerp(6, 13, t);
-      const seek=lerp(0.7, 2.2, t);
-      tornado.heading=(tornado.heading||0)+rand(-1.4,1.4)*dt;
-      tornado.vx = Math.sin(tornado.heading)*wander + nx*seek;
-      tornado.vz = Math.cos(tornado.heading)*wander + nz*seek;
-      tornado.x += tornado.vx*dt;
-      tornado.z += tornado.vz*dt;
-      const lim=CITY-30;
-      if(Math.abs(tornado.x)>lim){ tornado.vx*=-1; tornado.heading+=Math.PI; tornado.x=clamp(tornado.x,-lim,lim); }
-      if(Math.abs(tornado.z)>lim){ tornado.vz*=-1; tornado.heading+=Math.PI; tornado.z=clamp(tornado.z,-lim,lim); }
+      const jitter = tornado.noWander ? 0 : rand(-1.4,1.4)*dt;
+      stepTornadoPose(tornado, dt, playerPositions(), tornado.ef, jitter);
     }
     placeTornado();
+    updateTornadoPath(dt);
     paintTornadoHud();
     if(tornado.mesh){
       tornado.mesh.userData.spin=(tornado.mesh.userData.spin||0)+dt*(1.6+tornado.ef*.35);
@@ -2346,9 +2637,23 @@ export function installRailCityControl(ctx){
       crashT+=dt;
       tickIncidents(dt);
     }
+    if(hostOk()){
+      playT+=dt;
+      if(autoSnow && playT>=snowRoll){
+        snowRoll=playT+rand(90,150);
+        if(!city.snow) setSnow(true, false);
+      }
+    }
     if(xmas && xmas.on && xmas.tick){
       const me=getMe && getMe();
+      if(workRide && workRide.driven){
+        const inp=workInput();
+        xmas.driveTruck(workRide, dt, inp);
+      }
       xmas.tick(dt, me?me.G.position.x:0, me?me.G.position.z:0);
+      tickSnowPops(dt);
+    } else if(workRide){
+      hopOffWork();
     }
     tickRain(dt);
     const me=getMe && getMe();
@@ -2427,6 +2732,7 @@ export function installRailCityControl(ctx){
     getTornado: ()=>tornado, efStats, getHazards,
     getTraps: ()=>trapsState(), getCrossings: getCrossings || (()=>[]), getTrain,
     isWedge, groundY,
+    getPlayers: typeof ctx.getPlayers==='function' ? ctx.getPlayers : ()=>[{id:pidNow(), name:'You'}],
   });
 
   spawnDebris();
@@ -2441,18 +2747,24 @@ export function installRailCityControl(ctx){
     VOLT_WEDGE, POLICE_WEDGE,
     openPanel, closePanel, togglePanel, paintPanel,
     setTraffic, setTrafficSpeed, setTrafficCrashes, setSnow, setRain,
+    setAutoSnow:on=>{ autoSnow=!!on; if(autoSnow) snowRoll=playT+5; },
+    workButton:()=>hopOnWork(), workCam, iceSlip, hopOnWork, hopOffWork,
     spawnTornado, stopTornado, preTick, efStats, GRAV, pickTornadoSpawn,
     throwTanker, tankerState, resetTanker, explodeTankerAt, BLAST_R,
     onTornadoDerail, scatterTrainCars, pickTankerEnt, tankerThrowCount,
     pickUpCat, dropCat, toggleCityCat, setCityCat, cityCatState, cityCatOp,
     get rescue(){ return rescue; }, cabButton:()=>rescue&&rescue.cabButton(), cabCam:()=>rescue&&rescue.cabCam(),
+    predictTornadoPath, pathState, PATH_T, stepTornadoPose,
+    onStartPlay:()=>{ if(rescue && rescue.onStartPlay) rescue.onStartPlay(); },
+    playAgainCats:()=>{ if(rescue && rescue.playAgain) rescue.playAgain(); },
     rescueOp:(ev,from)=>rescue&&rescue.cabOp(ev,from), tryGrab:()=>rescue&&rescue.tryGrab(),
     swapCar, PLAIN_CAR, isWedge,
     get cityCat(){ return cityCatState(); },
     trapDrive, trapsState, armTrap, setTrap, triggerTrap, trapOp,
     get traps(){ return trapsState(); },
     TRAP_STUCK, TRAP_REARM, TRAP_DMG, TRAP_HP_FLOOR, TRAP_R,
-    get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,y:tornado.mesh?tornado.mesh.position.y:0,on:true}:null; },
+    get tornado(){ return tornado?{ef:tornado.ef,x:tornado.x,z:tornado.z,y:tornado.mesh?tornado.mesh.position.y:0,on:true,heading:tornado.heading,vx:tornado.vx,vz:tornado.vz,noWander:!!tornado.noWander}:null; },
+    setTornadoSteer(opts){ if(!tornado||!opts) return null; if(opts.heading!=null) tornado.heading=+opts.heading; if(opts.noWander!=null) tornado.noWander=!!opts.noWander; if(opts.x!=null) tornado.x=+opts.x; if(opts.z!=null) tornado.z=+opts.z; if(opts.vx!=null) tornado.vx=+opts.vx; if(opts.vz!=null) tornado.vz=+opts.vz; placeTornado(); updateTornadoPath(0); return this.tornado; },
     get incidents(){ return incidents.map(i=>({id:i.id,x:i.x,z:i.z,t:i.t,fire:i.fire,player:i.player,phase:i.phase,tow:!!i.responders.find(e=>e.id==='tow'), police:!!i.responders.find(e=>e.id==='police'), amb:!!i.responders.find(e=>e.id==='ambulance'), firetruck:!!i.responders.find(e=>e.id==='fire')})); },
     onAiCrash, forceAiCrash, startIncident,
     applyDamage, damageFromWreck, repairCar, totalCar, hopOutCat, hopInCar, walkCat,
@@ -2463,6 +2775,11 @@ export function installRailCityControl(ctx){
     get form(){ return getForm(); },
     get snow(){ return !!(xmas && xmas.on); },
     get xmas(){ return xmas; },
+    get workRide(){ return workRide; },
+    weatherState(){
+      const st=xmas&&xmas.stats?xmas.stats():{};
+      return { snow:!!(xmas&&xmas.on), plows:st.plows||0, salts:st.salts||0, ice:st.ice||0, iceAlive:st.iceAlive||0, banks:st.banks||0, flakes:st.flakes||0, cleared:st.cleared||0, plow0:st.plow0||null, salt0:st.salt0||null };
+    },
     get kitty(){ return getKitty && getKitty(); },
   };
 }

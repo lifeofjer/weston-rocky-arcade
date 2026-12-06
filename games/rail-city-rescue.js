@@ -21,9 +21,13 @@ const CAP = 8;
 const CAP_WEDGE = 12;
 const CAB_SPEED = 12;
 const SCAN_SPEED = 15;
-const STRAY_MAX = 6;
-const TROUBLE_MAX = 3;
+const CAT_TOTAL = 16;
+const TEAM_SHARE = 8;
 const SAVE_KEY = 'railCity3dRescue';
+const TEAM_COL = [
+  {hex:0xff7ad9, css:'#ff7ad9', name:'pink'},
+  {hex:0x4cff6a, css:'#4cff6a', name:'green'},
+];
 
 function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
 function lerp(a, b, t){ return a + (b - a) * t; }
@@ -35,7 +39,7 @@ export function installRailCityRescue(ctx){
     getMe, getMode, getForm, getKitty, hopOutCat, makeCat,
     hostOk, netOn, sendEvent, broadcast, getPid, findCarByPid,
     getTornado, efStats, getHazards, getTraps, getCrossings, getTrain,
-    isWedge, groundY,
+    isWedge, groundY, getPlayers,
   } = ctx;
   const V3 = THREE.Vector3;
   const N = GX.length;
@@ -376,12 +380,31 @@ export function installRailCityRescue(ctx){
   });
 
   // ---------- state ----------
-  const st = {saved: 0, rides: 0, lockSeq: 0};
+  const st = {saved: 0, rides: 0, lockSeq: 0, best: 0, done: false, seeded: false, savedBy: {}};
   try{
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if(raw){ st.saved = Math.max(0, raw.saved|0); st.rides = Math.max(0, raw.rides|0); }
+    if(raw){
+      st.rides = Math.max(0, raw.rides|0);
+      st.best = Math.max(0, raw.best|0);
+    }
   }catch(e){}
-  function persist(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify({saved: st.saved, rides: st.rides})); }catch(e){} }
+  function persist(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify({best: st.best, rides: st.rides})); }catch(e){} }
+
+  let testPlayers = null;
+  function setTestPlayers(list){ testPlayers = list; }
+  function playerList(){
+    if(testPlayers) return testPlayers;
+    if(typeof getPlayers==='function') return getPlayers() || [];
+    return [{id: myPid(), name:'You'}];
+  }
+  function together(){ return playerList().length >= 2; }
+  function myTeam(){
+    if(!together()) return -1;
+    const ids = playerList().map(p=>p.id).sort();
+    const i = ids.indexOf(myPid());
+    return i < 0 ? 0 : (i % 2);
+  }
+  function canScoop(s){ return !together() || (s.team|0) === myTeam(); }
 
   // ---------- vehicles (custom meshes, not traffic ents: no tornado lift, no traps) ----------
   function makeVehicle(kind, mesh, edge, along){
@@ -543,7 +566,6 @@ export function installRailCityRescue(ctx){
   // ---------- strays ----------
   let strays = [];
   let strayId = 1;
-  let spawnT = 0;
   function snapToRoad(x, z){
     const lim = GX[N - 2] - 12;
     x = clamp(x, -lim, lim); z = clamp(z, -lim, lim);
@@ -559,6 +581,8 @@ export function installRailCityRescue(ctx){
     const m = makeStrayCat(s.col);
     const help = new THREE.Sprite(HELP_MAT); help.scale.set(2.6, 1.3, 1); help.position.y = 1.7; m.add(help);
     const safe = new THREE.Sprite(SAFE_MAT); safe.scale.set(2.4, 1.2, 1); safe.position.y = 1.9; safe.visible = false; m.add(safe);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(.22, .045, 6, 12), new THREE.MeshStandardMaterial({color: TEAM_COL[s.team|0].hex, emissive: TEAM_COL[s.team|0].hex, emissiveIntensity: .55, roughness: .4}));
+    collar.rotation.x = Math.PI/2; collar.position.set(0, .52, .18); m.add(collar);
     const box = new THREE.Group();
     const bw = .75;
     for(const [x, z, w, d] of [[0, -bw / 2, bw, .04], [0, bw / 2, bw, .04], [-bw / 2, 0, .04, bw], [bw / 2, 0, .04, bw]]){
@@ -566,14 +590,15 @@ export function installRailCityRescue(ctx){
     }
     const lid = new THREE.Mesh(new THREE.BoxGeometry(bw, .04, bw), MAT.boxDark); lid.position.set(0, .6, 0); box.add(lid);
     box.visible = false; m.add(box);
-    m.userData.help = help; m.userData.safe = safe; m.userData.box = box;
+    m.userData.help = help; m.userData.safe = safe; m.userData.box = box; m.userData.collar = collar;
     m.position.set(s.x, 0, s.z);
     scene.add(m);
     s.mesh = m;
   }
   function spawnStray(x, z, opts = {}){
     const p = (opts.raw) ? {x, z, axis: Math.random() < .5 ? 'x' : 'z'} : snapToRoad(x, z);
-    const s = {id: strayId++, x: p.x, z: p.z, axis: p.axis, st: opts.st || 'run', col: Math.floor(Math.random() * CAT_COLORS.length), by: '', runT: opts.runT != null ? opts.runT : rand(5, 9), yaw: 0, ph: Math.random() * 6};
+    const team = opts.team != null ? (opts.team|0) : (strays.length < TEAM_SHARE ? 0 : 1);
+    const s = {id: strayId++, x: p.x, z: p.z, axis: p.axis, st: opts.st || 'run', col: Math.floor(Math.random() * CAT_COLORS.length), by: '', runT: opts.runT != null ? opts.runT : rand(5, 9), yaw: 0, ph: Math.random() * 6, team};
     makeStrayMesh(s);
     strays.push(s);
     return s;
@@ -813,24 +838,85 @@ export function installRailCityRescue(ctx){
   }
 
   // ---------- strays (host) ----------
+  function seedPositions(){
+    const spots=[];
+    const rings=[90, 150, 210, 280];
+    for(let i=0;i<CAT_TOTAL;i++){
+      const a = i * (Math.PI*2/CAT_TOTAL) + 0.31;
+      const r = rings[i%rings.length] + (i%3)*8;
+      let x = Math.sin(a)*r, z = Math.cos(a)*r;
+      if(Math.hypot(x+3.3, z+45)<50){ x += 70; z -= 40; }
+      spots.push({x,z});
+    }
+    return spots;
+  }
+  function seedCatGame(force){
+    if(st.done && !force) return;
+    for(const s of [...strays]) removeStray(s);
+    st.saved = 0; st.savedBy = {}; st.done = false; st.seeded = true;
+    hideWin();
+    const spots = seedPositions();
+    for(let i=0;i<CAT_TOTAL;i++){
+      spawnStray(spots[i].x, spots[i].z, {st:'lost', team: i < TEAM_SHARE ? 0 : 1, raw:false});
+    }
+    if(hostOk()) broadcast(true);
+    paintHud();
+  }
+  function onStartPlay(){ if(hostOk()) seedCatGame(true); }
+  function playAgain(){
+    if(hostOk()){ seedCatGame(true); broadcast(true); }
+    else if(netOn && netOn()) sendEvent({kind:'cat', op:'again', pid: myPid()});
+    else seedCatGame(true);
+    popup('NEW CATS!<small>16 more kitties need a lift to the shelters</small>');
+    say('New cats! 16 kitties need a ride to the shelter. Go go!');
+  }
+  function burstConfetti(){
+    const box = $('confetti'); if(!box) return;
+    box.classList.remove('hidden'); box.innerHTML='';
+    const colors=['#ff4d4d','#ffd21e','#4cff6a','#3aa0ff','#ff7ad9','#fff'];
+    for(let i=0;i<90;i++){
+      const p=document.createElement('i');
+      p.style.left=(Math.random()*100)+'%';
+      p.style.background=colors[i%colors.length];
+      p.style.animationDelay=(Math.random()*0.8)+'s';
+      p.style.animationDuration=(2.2+Math.random()*1.6)+'s';
+      p.style.transform='rotate('+Math.random()*360+'deg)';
+      box.appendChild(p);
+    }
+    setTimeout(()=>{ if(box) box.classList.add('hidden'); }, 4200);
+  }
+  function showWin(fromNet){
+    const el=$('catWin'); if(el) el.classList.remove('hidden');
+    const b=$('catWinBest'); if(b) b.textContent = st.best ? ('Best: '+st.best+' / '+CAT_TOTAL) : '';
+    if(!fromNet){ popup('ALL CATS SAFE!<small>16 kitties cozy in the shelters</small>'); say('All 16 kitties are safe in the shelters! Amaze, friend!'); }
+    burstConfetti();
+  }
+  function hideWin(){
+    const el=$('catWin'); if(el) el.classList.add('hidden');
+    const box=$('confetti'); if(box) box.classList.add('hidden');
+  }
+  function celebrate(){
+    if(st.done) return;
+    st.done = true;
+    if(st.saved > st.best){ st.best = st.saved; persist(); }
+    showWin(false);
+    if(hostOk()) broadcast(true);
+  }
+  function bindWin(){
+    const btn=$('catWinAgain'); if(btn && !btn._bound){ btn._bound=true; btn.onclick=()=>playAgain(); }
+  }
+  bindWin();
+
   function tickStraysHost(dt){
+    if(!st.seeded && !st.done) seedCatGame(false);
     const tor = getTornado();
     const ts = tor ? efStats(tor.ef) : null;
-    if(tor){
-      spawnT -= dt;
-      const trouble = strays.filter(inTrouble).length;
-      if(spawnT <= 0 && trouble < TROUBLE_MAX && strays.length < STRAY_MAX){
-        spawnT = 3.2;
-        const a = rand(0, Math.PI * 2), r = ts.r + rand(28, 50);
-        spawnStray(tor.x + Math.sin(a) * r, tor.z + Math.cos(a) * r);
-        broadcast(true);
-      }
-    }
     for(const s of strays){
       if(s.st === 'carried') continue;
       const dT = tor ? Math.hypot(s.x - tor.x, s.z - tor.z) : Infinity;
       if(tor && dT < ts.r + 14){ s.st = 'hide'; continue; } // hides in a box: never thrown
       if(s.st === 'hide'){ if(!tor || dT > ts.r + 26){ s.st = 'lost'; } else continue; }
+      if(tor && s.st === 'lost' && dT < ts.r + 60){ s.st = 'run'; s.runT = rand(5, 9); }
       if(s.st === 'run'){
         s.runT -= dt;
         if(tor){
@@ -852,6 +938,7 @@ export function installRailCityRescue(ctx){
     m.visible = true;
     m.position.set(s.x, 0, s.z);
     const u = m.userData;
+    if(u.collar){ const col = TEAM_COL[s.team|0]; u.collar.material.color.setHex(col.hex); u.collar.material.emissive.setHex(col.hex); u.collar.material.emissiveIntensity = together() ? 1.1 : .35; }
     u.help.visible = s.st === 'run' || s.st === 'lost';
     u.safe.visible = s.st === 'hide';
     u.box.visible = s.st === 'hide';
@@ -863,9 +950,21 @@ export function installRailCityRescue(ctx){
   function grabNear(pid, x, z, car){
     const cap = capOf(car);
     if(carriedBy(pid) >= cap) return {full: true};
-    let best = null, bd = GRAB_R + (pid === myPid() ? 0 : 4);
-    for(const s of strays){ if(s.st === 'carried') continue; const d = Math.hypot(s.x - x, s.z - z); if(d < bd){ bd = d; best = s; } }
-    if(!best) return null;
+    const own = pid === myPid();
+    let best = null, bd = GRAB_R + (own ? 0 : 4), blocked = null;
+    for(const s of strays){
+      if(s.st === 'carried') continue;
+      const d = Math.hypot(s.x - x, s.z - z);
+      if(d >= bd && !(own && d < GRAB_R + 1)) continue;
+      if(together() && pid === myPid() && !canScoop(s)){ if(!blocked || d < Math.hypot(blocked.x-x, blocked.z-z)) blocked = s; continue; }
+      if(together() && pid !== myPid()){
+        const ids = playerList().map(p=>p.id).sort();
+        const team = Math.max(0, ids.indexOf(pid)) % 2;
+        if((s.team|0) !== team) continue;
+      }
+      if(d < bd){ bd = d; best = s; }
+    }
+    if(!best) return blocked ? {friend: true} : null;
     best.st = 'carried'; best.by = pid;
     return {cat: best, n: carriedBy(pid), cap};
   }
@@ -873,15 +972,11 @@ export function installRailCityRescue(ctx){
     const mine = strays.filter(s => s.st === 'carried' && s.by === pid);
     if(!mine.length) return 0;
     for(const s of mine) removeStray(s);
-    st.saved += mine.length; persist();
-    // more cats appear: quick respawn during a storm, or one lost kitty elsewhere
-    spawnT = Math.min(spawnT, .6);
-    if(!getTornado() && strays.filter(inTrouble).length < 2){
-      const sh = shelters[shelterId] || shelters[0];
-      const a = rand(0, Math.PI * 2), r = rand(70, 150);
-      const s = spawnStray(sh.x + Math.sin(a) * r, sh.z + Math.cos(a) * r, {st: 'lost'});
-      s.runT = 0;
-    }
+    st.saved += mine.length;
+    st.savedBy[pid] = (st.savedBy[pid]|0) + mine.length;
+    if(st.saved > st.best){ st.best = st.saved; }
+    persist();
+    if(st.saved >= CAT_TOTAL) celebrate();
     return mine.length;
   }
   function tryGrab(){
@@ -889,13 +984,18 @@ export function installRailCityRescue(ctx){
     if(ride) return false;
     const car = myCar();
     const p = playerPos();
-    const nearCat = strays.find(s => s.st !== 'carried' && Math.hypot(s.x - p.x, s.z - p.z) < GRAB_R);
-    if(!nearCat) return false;
+    const nearCat = strays.find(s => s.st !== 'carried' && Math.hypot(s.x - p.x, s.z - p.z) < GRAB_R && canScoop(s));
+    const nearFriend = !nearCat && strays.find(s => s.st !== 'carried' && Math.hypot(s.x - p.x, s.z - p.z) < GRAB_R);
+    if(!nearCat){
+      if(nearFriend){ say("That's a friend's kitty! Scoop your own " + TEAM_COL[myTeam()].name + " ones."); return true; }
+      return false;
+    }
     if(!car){ say('Hop in a car to scoop up cats! Press E.'); return true; }
     const pid = myPid();
     if(hostOk()){
       const r = grabNear(pid, p.x, p.z, car);
       if(r && r.full){ say('Car is full of cats! Drive to a Cat Shelter.'); return true; }
+      if(r && r.friend){ say("That's a friend's kitty! Scoop your own " + TEAM_COL[myTeam()].name + " ones."); return true; }
       if(r){ popup('CAT SCOOPED!<small>' + r.n + '/' + r.cap + ' on board · drive to a Cat Shelter</small>'); say('Got the kitty! Find the paw-print shelter.'); broadcast(true); }
     } else {
       const cap = capOf(car);
@@ -1017,8 +1117,8 @@ export function installRailCityRescue(ctx){
     return {
       cabs: cabs.map(c => ({id: c.id, x: +c.x.toFixed(1), z: +c.z.toFixed(1), yaw: +c.yaw.toFixed(2), st: c.st, stop: c.stop, dest: c.dest, pid: c.pid, seat: c.seat})),
       stops: stops.map(s => s.riders.map(r => r.k + r.s)),
-      strays: strays.map(s => ({id: s.id, x: +s.x.toFixed(1), z: +s.z.toFixed(1), st: s.st, col: s.col, by: s.by, yaw: +(s.yaw || 0).toFixed(2), axis: s.axis})),
-      saved: st.saved, rides: st.rides, lockSeq: st.lockSeq,
+      strays: strays.map(s => ({id: s.id, x: +s.x.toFixed(1), z: +s.z.toFixed(1), st: s.st, col: s.col, by: s.by, yaw: +(s.yaw || 0).toFixed(2), axis: s.axis, team: s.team|0})),
+      saved: st.saved, rides: st.rides, lockSeq: st.lockSeq, best: st.best, done: !!st.done, seeded: !!st.seeded, savedBy: {...st.savedBy},
       scanner: {x: +scanner.x.toFixed(1), z: +scanner.z.toFixed(1), yaw: +scanner.yaw.toFixed(2), st: scanner.st,
         legs: +scanner.legs.toFixed(2), dish: +scanner.dish.toFixed(2), ef: scanner.ef, mph: scanner.mph},
     };
@@ -1038,7 +1138,7 @@ export function installRailCityRescue(ctx){
     for(const q of snap.strays || []){
       keep.add(q.id);
       let s = strays.find(o => o.id === q.id);
-      if(!s){ s = {id: q.id, x: q.x, z: q.z, st: q.st, col: q.col, by: q.by, axis: q.axis, ph: Math.random() * 6}; makeStrayMesh(s); strays.push(s); }
+      if(!s){ s = {id: q.id, x: q.x, z: q.z, st: q.st, col: q.col, by: q.by, axis: q.axis, team: q.team|0, ph: Math.random() * 6}; makeStrayMesh(s); strays.push(s); }
       s.tx = q.x; s.tz = q.z; s.yaw = q.yaw;
       // keep the guest's optimistic grab until the host confirms or rejects
       const optimistic = s.st === 'carried' && s.by === myPid() && q.st !== 'carried';
@@ -1046,8 +1146,15 @@ export function installRailCityRescue(ctx){
       if(!optimistic || s.optT >= 8){ s.st = q.st; s.by = q.by || ''; s.optT = 0; }
     }
     for(const s of [...strays]) if(!keep.has(s.id) && !(s.st === 'carried' && s.by === myPid())) removeStray(s);
-    if(snap.saved != null) st.saved = Math.max(st.saved, snap.saved | 0);
+    const wasDone = st.done;
+    if(snap.saved != null) st.saved = snap.saved | 0;
+    if(snap.savedBy) st.savedBy = {...snap.savedBy};
     if(snap.rides != null) st.rides = snap.rides | 0;
+    if(snap.best != null) st.best = Math.max(st.best, snap.best | 0);
+    st.seeded = !!snap.seeded;
+    st.done = !!snap.done;
+    if(st.done && !wasDone) showWin(true);
+    if(!st.done && wasDone) hideWin();
     if(snap.scanner){
       const q = snap.scanner;
       scanner.tx = q.x; scanner.tz = q.z; scanner.tyaw = q.yaw; scanner.st = q.st;
@@ -1097,6 +1204,7 @@ export function installRailCityRescue(ctx){
         return false;
       }
       if(ev.op === 'drop'){ const n = dropAt(pid, ev.shelter | 0); broadcast(true); return n > 0; }
+      if(ev.op === 'again'){ seedCatGame(true); broadcast(true); return true; }
     }
     return false;
   }
@@ -1106,7 +1214,7 @@ export function installRailCityRescue(ctx){
     if($('rescueHud')) return;
     const h = document.createElement('div');
     h.id = 'rescueHud'; h.className = 'hidden';
-    h.innerHTML = '<div id="rhRides">Robo-Cab rides: 0</div><div id="rhBoard">Cats on board: 0/8</div><div id="rhFaces"></div><div id="rhSaved">Cats saved: 0</div><div id="rhArrowRow" class="hidden"><span id="rhArrow">▲</span> <span id="rhArrowTxt"></span></div>';
+    h.innerHTML = '<div id="rhRides">Robo-Cab rides: 0</div><div id="rhBoard">Cats on board: 0/8</div><div id="rhFaces"></div><div id="rhSaved">Cats saved: 0/16</div><div id="rhYou" class="hidden">You: 0/8</div><div id="rhBest"></div><div id="rhArrowRow" class="hidden"><span id="rhArrow">▲</span> <span id="rhArrowTxt"></span></div>';
     const ui = $('ui') || document.body; ui.appendChild(h);
     const sc = document.createElement('div'); sc.id = 'scanHud'; sc.className = 'hidden'; ui.appendChild(sc);
   }
@@ -1123,7 +1231,15 @@ export function installRailCityRescue(ctx){
     $('rhRides').textContent = 'Robo-Cab rides: ' + st.rides;
     $('rhBoard').textContent = 'Cats on board: ' + n + '/' + cap;
     $('rhFaces').textContent = n ? '🐱'.repeat(n) + '·'.repeat(Math.max(0, cap - n)) : '';
-    $('rhSaved').textContent = 'Cats saved: ' + st.saved;
+    $('rhSaved').textContent = 'Cats saved: ' + st.saved + '/' + CAT_TOTAL;
+    const you = $('rhYou'), bestEl = $('rhBest');
+    if(you){
+      if(together()){
+        you.classList.remove('hidden');
+        you.textContent = 'You: ' + (st.savedBy[pid]|0) + '/' + TEAM_SHARE;
+      } else you.classList.add('hidden');
+    }
+    if(bestEl) bestEl.textContent = st.best ? ('Best: ' + st.best) : '';
     // arrow: nearest cat in trouble, or nearest shelter when cats are on board
     const p = playerPos();
     let tgt = null, label = '';
@@ -1131,7 +1247,7 @@ export function installRailCityRescue(ctx){
       let bd = Infinity; for(const s of shelters){ const d = Math.hypot(s.x - p.x, s.z - p.z); if(d < bd){ bd = d; tgt = s; } }
       label = 'Shelter ' + Math.round(bd) + ' m';
     } else {
-      let bd = Infinity; for(const s of strays){ if(!inTrouble(s)) continue; const d = Math.hypot(s.x - p.x, s.z - p.z); if(d < bd){ bd = d; tgt = s; } }
+      let bd = Infinity; for(const s of strays){ if(!inTrouble(s) || !canScoop(s)) continue; const d = Math.hypot(s.x - p.x, s.z - p.z); if(d < bd){ bd = d; tgt = s; } }
       if(tgt) label = 'Cat needs help ' + Math.round(bd) + ' m';
     }
     const row = $('rhArrowRow');
@@ -1152,7 +1268,7 @@ export function installRailCityRescue(ctx){
     // iPad buttons
     const pc = $('padCab'), pg = $('padGrab');
     if(pc){ const s = nearestStop(p.x, p.z, STOP_R); pc.classList.toggle('hidden', !play || !(s || ride)); pc.textContent = ride ? (ride.phase === 'ride' ? 'RIDING…' : 'CAB COMING') : 'ROBO-CAB'; }
-    if(pg){ const c = strays.find(s => s.st !== 'carried' && Math.hypot(s.x - p.x, s.z - p.z) < GRAB_R); pg.classList.toggle('hidden', !play || !c); }
+    if(pg){ const c = strays.find(s => s.st !== 'carried' && canScoop(s) && Math.hypot(s.x - p.x, s.z - p.z) < GRAB_R); pg.classList.toggle('hidden', !play || !c); }
   }
   let rescueArrowTarget = null;
 
@@ -1217,6 +1333,7 @@ export function installRailCityRescue(ctx){
       shelters: shelters.map(s => ({id: s.id, x: s.x, z: s.z, r: ZONE_R})),
       strays: strays.map(s => ({id: s.id, x: s.x, z: s.z, st: s.st, by: s.by, y: s.mesh ? s.mesh.position.y : 0})),
       saved: st.saved, rides: st.rides, onBoard: carriedBy(pid), cap: capOf(getMe && getMe()),
+      best: st.best, done: !!st.done, seeded: !!st.seeded, savedBy: {...st.savedBy}, total: CAT_TOTAL, together: together(), team: myTeam(),
       scanner: {x: scanner.x, z: scanner.z, st: scanner.st, legs: scanner.legs, dish: scanner.dish, ef: scanner.ef, mph: scanner.mph, y: scanner.mesh.position.y, lockSeq: st.lockSeq},
       ride: ride ? {...ride} : null,
       arrow: rescueArrowTarget,
@@ -1225,10 +1342,11 @@ export function installRailCityRescue(ctx){
   ensureHud();
   return {
     tick, pack, apply, cabOp, cabButton, tryGrab, cabCam, planRoute: (fx, fz, tx, tz) => planRoute([gi(fx), gi(fz)], [gi(tx), gi(tz)], null).map(n => nodeXZ(n[0], n[1])),
-    state, spawnStray, clearStrays, placeCabAtStop, placeScanner, addRider, efMph, EF_MPH,
+    state, spawnStray, clearStrays, seedCatGame, playAgain, onStartPlay, setTestPlayers, celebrate, CAT_TOTAL, TEAM_SHARE,
+    placeCabAtStop, placeScanner, addRider, efMph, EF_MPH,
     get stops(){ return stops; }, get shelters(){ return shelters; }, get cabs(){ return cabs; }, get scanner(){ return scanner; },
     get strays(){ return strays; }, get counters(){ return {...st}; },
-    resetCounters(){ st.saved = 0; st.rides = 0; persist(); },
+    resetCounters(){ st.saved = 0; st.rides = 0; st.done = false; st.savedBy = {}; hideWin(); persist(); },
     CAP, CAP_WEDGE, GRAB_R, ZONE_R, STOP_R,
   };
 }
