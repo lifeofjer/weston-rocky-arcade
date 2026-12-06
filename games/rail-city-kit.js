@@ -248,6 +248,7 @@ export function installKit(ctx){
     }
     if(ev.kind === 'tag' && isHost()){ tagPlayer(ev.who, ev.victim); return; }
     if(ev.kind === 'derail' && isHost() && ctx.forceDerail) ctx.forceDerail(from);
+    if(ev.kind === 'cityCat' && isHost() && ctx.cityCatOp){ ctx.cityCatOp(ev.op, from || ev.pid); return; }
   }
 
   function tagPlayer(it, victim){

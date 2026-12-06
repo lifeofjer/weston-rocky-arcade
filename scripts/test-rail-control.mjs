@@ -69,8 +69,11 @@ function check(cond, msg) {
   check(!/cybertruck/i.test(html + kit + ctrl), 'Rail City files have no Cybertruck text');
   check(/VOLT WEDGE/.test(html) && /POLICE WEDGE/.test(html), 'Volt Wedge / Police Wedge labels');
   const cars = fs.readFileSync(path.join(root, 'games/arcade-cars.js'), 'utf8');
-  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play14/.test(html), 'City Control module + play14');
-  check(/rail-city-3d\.html\?v=play14/.test(idx), 'index card cache play14');
+  check(/CITY CONTROL/.test(html) && /rail-city-control\.js\?v=play15/.test(html), 'City Control module + play15');
+  check(/rail-city-3d\.html\?v=play15/.test(idx), 'index card cache play15');
+  check(/CAT ON BOARD/.test(html) && /PICK UP/.test(html) && /padPick/.test(html), 'cat HUD + iPad PICK UP');
+  check(/KITTY GOT TOSSED/.test(ctrl) && /SAVED THE CAT/.test(ctrl) && /toggleCityCat/.test(ctrl), 'cat pickup + tornado toss');
+  check(/kind === 'cityCat'/.test(kit), 'Play Together cityCat host event');
   check(/TRAIN DERAILED/.test(html) && /TANKER EXPLOSION/.test(ctrl), 'derail + tanker explosion toasts');
   check(/kind==='oil'/.test(cars) && /letter\(g,'OIL'/.test(cars), 'generic OIL tanker car type');
   check(/tornadoCaught/.test(html) && /preTick/.test(ctrl) && /GRAV/.test(ctrl) && /launchCar/.test(ctrl), 'ballistic tornado skip ground clamp via preTick');
@@ -91,7 +94,7 @@ const browser = await playwright.chromium.launch({
   ],
 });
 
-async function openGame(search = '?v=play14', viewport = { width: 1280, height: 720 }) {
+async function openGame(search = '?v=play15', viewport = { width: 1280, height: 720 }) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(90000);
   const pageErrs = [];
@@ -442,6 +445,82 @@ function collectPageErrs(pageErrs, prefix) {
     `far player takes no blast damage hp=${derail.farP.hp} d=${derail.farP.d && derail.farP.d.toFixed(1)}`);
   check(derail.near.firetruck, 'explosion dispatches a fire truck');
 
+  const kitty = await page.evaluate(() => {
+    const R = window.RC;
+    if (R.endSlow) R.endSlow();
+    R.stopTornado();
+    R.buyWedge();
+    R.setMe(0, -80, 0);
+    R.sim(0.05);
+    const exists0 = R.cityCat;
+    R.setCityCat(R.me.x + 1.2, R.me.z);
+    R.sim(0.04);
+    const near = R.cityCat;
+    const picked = R.pickUpCat();
+    R.sim(0.04);
+    const afterPick = R.cityCat;
+    const boardEl = document.getElementById('catBoard');
+    const boardShown = !!(boardEl && !boardEl.classList.contains('hidden'));
+
+    R.dropCat();
+    R.setCityCat(200, 180);
+    const G = R.CTRL.GRAV;
+    R.spawnTornado(6, 200, 180);
+    const samples = [];
+    let landed = null;
+    for (let i = 0; i < 420; i++) {
+      R.sim(1 / 30);
+      const c = R.cityCat;
+      samples.push({ x: c.x, y: c.y, z: c.z, vy: c.vy, phase: c.phase, carried: c.carried, upright: c.upright });
+      if (c.phase === 'dizzy' || (samples.some(s => s.phase === 'flight') && c.phase === 'sit')) {
+        landed = c;
+        break;
+      }
+    }
+    const flight = samples.filter(s => s.phase === 'flight');
+    const dvs = [];
+    for (let i = 1; i < flight.length; i++) dvs.push(flight[i].vy - flight[i - 1].vy);
+    const meanDv = dvs.length ? dvs.reduce((a, b) => a + b, 0) / dvs.length : 0;
+    const land = landed || R.cityCat;
+    const gy = land && R.groundY ? R.groundY(land.x, land.z) : 0;
+    R.stopTornado();
+    if (R.endSlow) R.endSlow();
+
+    R.buyWedge();
+    if (R.endSlow) R.endSlow();
+    R.setMe(-200, -200, 0);
+    R.setCityCat(R.me.x + 1, R.me.z);
+    const pick2 = R.pickUpCat();
+    const carriedBefore = R.cityCat;
+    R.spawnTornado(6, R.me.x + 6, R.me.z + 3);
+    for (let i = 0; i < 90; i++) R.sim(1 / 30);
+    const carriedAfter = R.cityCat;
+    R.stopTornado();
+    if (R.endSlow) R.endSlow();
+    R.buyWedge();
+    return {
+      exists: exists0,
+      near,
+      picked,
+      afterPick,
+      boardShown,
+      G, meanDv, expectDv: -(G || 22) / 30, flightN: flight.length,
+      land, gy, hopCat: R.cat,
+      pick2, form: R.form, meMode: R.me && R.me.m,
+      carriedBefore, carriedAfter,
+    };
+  });
+  check(kitty.exists && kitty.exists.vis, `city cat exists vis=${kitty.exists && kitty.exists.vis} phase=${kitty.exists && kitty.exists.phase}`);
+  check(kitty.picked && kitty.afterPick && kitty.afterPick.carried === true, `pick up near cat sets carried=true phase=${kitty.afterPick && kitty.afterPick.phase}`);
+  check(kitty.boardShown, 'CAT ON BOARD HUD after pickup');
+  check(kitty.flightN >= 8, `uncarried cat flight samples ${kitty.flightN}`);
+  check(Math.abs(kitty.meanDv - kitty.expectDv) < 0.12, `cat parabola mean Δvy=${kitty.meanDv.toFixed(4)} expect ${kitty.expectDv.toFixed(4)}`);
+  check(kitty.land && kitty.land.y >= kitty.gy - 0.12, `cat lands on ground y=${kitty.land && kitty.land.y.toFixed(2)} gy=${kitty.gy.toFixed(2)}`);
+  check(kitty.land && kitty.land.upright, `cat lands upright pitch/roll phase=${kitty.land && kitty.land.phase}`);
+  check(kitty.carriedBefore && kitty.carriedBefore.carried === true, 'carried cat before tornado');
+  check(kitty.carriedAfter && kitty.carriedAfter.carried === true && kitty.carriedAfter.phase !== 'flight' && kitty.carriedAfter.phase !== 'capture',
+    `carried cat stays in car (not tossed separately) phase=${kitty.carriedAfter && kitty.carriedAfter.phase}`);
+
   const snow = await page.evaluate(() => {
     const R = window.RC;
     R.setSnow(true);
@@ -493,7 +572,7 @@ function collectPageErrs(pageErrs, prefix) {
 }
 
 {
-  const { page, pageErrs } = await openGame('?v=play14', { width: 1024, height: 768 });
+  const { page, pageErrs } = await openGame('?v=play15', { width: 1024, height: 768 });
   const pad = await page.evaluate(() => {
     document.body.classList.add('touch');
     const R = window.RC;
@@ -501,14 +580,23 @@ function collectPageErrs(pageErrs, prefix) {
     R.sim(0.2);
     const city = document.getElementById('padCity');
     const hop = document.getElementById('padHop');
+    const pick = document.getElementById('padPick');
     city && city.click();
+    const open = R.panelOpen;
+    R.closeCity();
+    R.setCityCat(R.me.x + 1, R.me.z);
+    R.sim(0.08);
+    const pickShown = pick && !pick.classList.contains('hidden');
     return {
-      city: !!(city && hop),
-      open: R.panelOpen,
+      city: !!(city && hop && pick),
+      open,
       hopLabel: hop && hop.textContent,
+      pickShown,
+      pickLabel: pick && pick.textContent,
     };
   });
   check(pad.city && pad.open, 'iPad CITY button opens City Control');
+  check(pad.pickShown && /PICK UP/i.test(pad.pickLabel || ''), `iPad PICK UP when close (${pad.pickLabel})`);
   collectPageErrs(pageErrs, 'tablet: ');
   await page.close();
 }
