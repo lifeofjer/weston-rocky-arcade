@@ -121,6 +121,31 @@ export function stripCircuit(parent,cars) {
   band(ink(0xffffff,checker),-9.6,9.6,1,.017,.017,-.9,.9);
   const dash=ink(0xc4cdde,tex(16,64,c=>{c.fillStyle='white';c.fillRect(0,0,16,18);}));
   dash.alphaTest=.5;
+  // Beyond the fence, a closed side street between the neon hotels. Keep
+  // the pit entrance and the fountain plaza clear on the inside straight.
+  const boulevard=ink(0xffffff,tex(512,1024,(c,w,h)=>{
+    c.fillStyle='#363849';c.fillRect(0,0,w,h);
+    for(const x of [0,410]){
+      c.fillStyle='#51546d';c.fillRect(x,0,102,h);
+      c.fillStyle='#383e5a';
+      for(let y=0;y<h;y+=48)c.fillRect(x,y,102,2);
+    }
+    c.fillStyle='#a5accc';
+    for(const x of [96,410])c.fillRect(x,0,6,h);
+    for(const x of [178,330])for(let y=0;y<h;y+=160)c.fillRect(x,y,4,64);
+    c.fillStyle='#efbe5e';
+    for(const x of [250,260])c.fillRect(x,0,3,h);
+    c.fillStyle='#393c50';c.fillRect(0,387,w,250);
+    c.fillStyle='#b1bad2';
+    for(const y of [332,648])for(let x=108;x<410;x+=23)c.fillRect(x,y,13,44);
+    for(const x of [0,w]){
+      const glow=c.createRadialGradient(x,512,0,x,512,435);
+      glow.addColorStop(0,x?'#ff5aa887':'#4dcfff72');glow.addColorStop(1,'#766aff00');
+      c.fillStyle=glow;c.fillRect(0,0,w,h);
+    }
+  }));
+  band(boulevard,10,32,48,0);
+  band(boulevard,-32,-10,38,0,0,street.pit.leave,length+street.pit.enter);
   for(const side of [-1,1]) {
     const x=side*9.75,from=side<0?street.pit.leave:0,to=side<0?length+street.pit.enter:length;
     const accent=neon[side<0?0:1];accent.side=T.DoubleSide;

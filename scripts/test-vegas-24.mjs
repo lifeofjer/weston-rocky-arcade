@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Exercise UI, real WebGL and two WebSocket clients. ?test only replaces the
-// animation clock, fixes the random seed and exposes an incident trigger.
+// animation clock, fixes the seed and exposes incident and model inspection.
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {grid,step,order,telemetry,requestBox,entry,STEP,END,HOUR} from '../games/vegas-24-kit.js';
 import {street,streetPose} from '../games/vegas-24-street.js';
-import {incident} from '../games/vegas-24-incidents.js';
-import {oval} from '../games/vegas-24-oval.js';
+import {incident,flightPose,FLIGHT_TIME} from '../games/vegas-24-incidents.js';
+import {oval,pose} from '../games/vegas-24-oval.js';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const chrome=process.env.CHROME||[
@@ -31,11 +31,13 @@ const errors=[];
 const shots=process.env.VEGAS_SHOTS;
 const streetShots=process.env.STREET_SHOTS;
 const tuneShots=process.env.TUNE_SHOTS;
+const damageShots=process.env.DAMAGE_SHOTS;
+if(damageShots)fs.mkdirSync(damageShots,{recursive:true});
 if(tuneShots)fs.mkdirSync(tuneShots,{recursive:true});
 if(streetShots)fs.mkdirSync(streetShots,{recursive:true});
 if(shots)fs.mkdirSync(shots,{recursive:true});
 async function shot(page,name) {
-  const dir=name.startsWith('tune-')?tuneShots:name.startsWith('street-')?streetShots:shots;
+  const dir=name.startsWith('damage-')?damageShots:name.startsWith('tune-')?tuneShots:name.startsWith('street-')?streetShots:shots;
   if(dir)await page.screenshot({path:path.join(dir,name+'.png')});
 }
 
@@ -83,6 +85,51 @@ function tuningChecks() {
     }
     assert(peaks[0]>199&&Math.max(...peaks.slice(1))>199&&Math.max(...peaks)<200.1);
     console.log('ok ·',race.street?'street':'oval','· wall touch, slow scrape, 200 mph player and AI, pit entry/exit',entrySpeed,exitSpeed,'mph');
+  }
+}
+function collisionChecks() {
+  for(const track of [oval,street]) {
+    const city=track===street,point=city?streetPose:pose;
+    for(const swipe of [false,true])for(const hard of [false,true]) {
+      const r=grid([{number:11}],false,1,city,9321),[player,ai]=r.cars;
+      r.events=[]; // Late in a race, with no scheduled incidents left.
+      const side=swipe?(hard?8:2):0;
+      Object.assign(player,{dist:100,v:84,lane:2,side,heading:side/80});
+      Object.assign(ai,{dist:swipe?100:104.92,lane:swipe?(hard?4.2:4.1):2.35,v:swipe?84:hard?43:76});
+      step(r,[{gas:true,steer:swipe?1:0}],track);
+      assert(!player.dnf&&player.hit&&player.v>0);
+      assert.equal(!!ai.dnf,hard);
+      if(!hard){assert(ai.hit&&!r.yellow);continue;}
+      assert.equal(ai.crash.impact.by,player.id);
+      assert.equal(ai.crash.impact.side,-1);
+      assert.equal(ai.crash.kind,'contact');
+      assert.equal(r.yellow.id,ai.id);
+      for(let n=0;n<60;n++)step(r,[],track);
+      assert(ai.spin>6&&ai.lane===track.high&&ai.v===0&&!player.dnf);
+      assert.equal(order(r).at(-1),ai);
+    }
+    const together=grid([{number:11},{number:12}],false,1,city,9321);
+    Object.assign(together.cars[0],{dist:100,v:84,lane:2});
+    Object.assign(together.cars[1],{dist:105,v:35,lane:2});
+    step(together,[{gas:true}],track);
+    assert(together.cars.slice(0,2).every(c=>c.hit&&!c.dnf));
+    for(const id of [0,1])for(const direction of [-1,1]){
+      const r=grid([{number:11}],false,1,city,234),c=r.cars[id];
+      Object.assign(c,{dist:595,v:74,lane:direction*3});
+      incident(r,c,'explosion',track);
+      const a=c.crash;
+      assert(a.flight);
+      const apex=flightPose(a,a.flight.land-FLIGHT_TIME/2,point);
+      const ground=flightPose(a,a.flight.land+.2,point);
+      assert(apex.y>15&&Math.abs(apex.lane)>track.high+1.5);
+      assert(Math.abs(ground.lane)>track.high+8&&ground.y===0&&ground.u===1);
+      assert.deepEqual(ground,flightPose(a,a.flight.land,point));
+      assert.deepEqual(ground,flightPose(JSON.parse(JSON.stringify(a)),a.flight.land,point));
+    }
+    const still=grid([{number:11}],false,1,city,9321);
+    incident(still,still.cars[0],'explosion',track);
+    assert(!still.cars[0].crash.flight);
+    console.log('ok ·',city?'street':'oval','· hard rear and side hits, light rubs, two players, airborne and grounded explosions');
   }
 }
 function strategyChecks() {
@@ -150,13 +197,16 @@ function streetChecks(){
       step(race,[{gas:true,steer}],track);
     }
     assert(car.dnf&&car.crash.lane===car.crash.wall&&car.v===0&&race.yellow.id===0);
-    assert.equal(order(race).at(-1),car);
+    // A swipe on the way to the wall may already have retired another car.
+    const board=order(race);
+    assert(board.slice(board.indexOf(car)).every(o=>o.dnf&&o.dist<=car.dist));
     for(let n=0;n<8/STEP;n++)step(race,[],track);
     assert(!race.yellow&&car.v===0&&!car.finish);
   }
   console.log('ok · hard impacts cause retirements on both tracks and yellow clears');
 }
 tuningChecks();
+collisionChecks();
 strategyChecks();
 streetChecks();
 let browser;
@@ -243,6 +293,118 @@ async function directStart(page) {
   await page.click('#goGrid');await sim(page,3.2);
   assert.equal((await data(page)).phase,'race');
 }
+// Capture the original draw buffer before contact, not a damage counter.
+async function rememberBody(page,id) {
+  await page.evaluate(id=>{
+    const {shell,paint}=VEGAS.model(id).userData;
+    const body=shell.children.find(m=>m.material===paint);
+    window.originalBody={body,positions:body.geometry.attributes.position.array.slice()};
+  },id);
+}
+async function checkDent(page,id) {
+  const result=await page.evaluate(id=>{
+    const {shell,frontLip,spoiler,wheels}=VEGAS.model(id).userData;
+    const {side,end}=VEGAS.state.race.cars[id].crash.impact;
+    const {body,positions}=window.originalBody;
+    const p=body.geometry.attributes.position.array;
+    let moved=0,opposite=0;
+    for(let i=0;i<p.length;i+=3){
+      if(Math.hypot(p[i]-positions[i],p[i+1]-positions[i+1],p[i+2]-positions[i+2])>.08){
+        moved++;
+        if(positions[i]*side<-.6&&positions[i+2]*end<-.6)opposite++;
+      }
+    }
+    const part=end>0?spoiler:frontLip;
+    const tire=wheels.find(w=>w.position.x*side>0&&w.position.z*end>0);
+    return {moved,opposite,visible:body.visible&&shell.visible&&body.parent===shell,
+      detached:part.visible&&part.parent?.visible&&part.parent!==shell,tilted:Math.abs(tire.rotation.z)>.4};
+  },id);
+  assert(result.visible&&result.moved>30&&!result.opposite&&result.detached&&result.tilted,JSON.stringify(result));
+}
+async function damageScenes(page){
+  // Arrange closing speeds, then use the normal collision and wall code.
+  for(const city of [false,true]){
+    if(city)await page.click('#tracks button:last-child');
+    await directStart(page);
+    await rememberBody(page,1);
+    await page.evaluate(()=>{
+      const [me,other]=VEGAS.state.race.cars;
+      Object.assign(me,{dist:100,lane:2,v:84});
+      Object.assign(other,{dist:105,lane:2.35,v:43});
+    });
+    await page.keyboard.down('ArrowUp');
+    await sim(page,.19);
+    const {race,c}=await data(page),ai=race.cars[1];
+    assert(ai.dnf===1&&ai.spin&&!c.dnf&&race.yellow.id===1);
+    assert.equal(await page.$eval('#message',el=>el.textContent),'YOU CRASHED #'+ai.number+'!');
+    if(!city)await shot(page,'damage-player-hit');
+    await page.keyboard.up('ArrowUp');
+    await sim(page,2.5);
+    await checkDent(page,1);
+    assert.match(await page.$eval('#callout',el=>el.textContent),/Driver is OK!/);
+    await sim(page,5.5);
+    assert(await page.evaluate(()=>VEGAS.responder(1).bits.visible&&!VEGAS.model(1).visible));
+    if(!city) {
+      // Another real rear hit, this time on the back straight with a seed
+      // that launches the AI toward the infield. Track centre is X = -165.
+      await page.evaluate(seed=>{
+        const r=VEGAS.state.race;
+        r.seed=seed;
+        Object.assign(r.cars[0],{dist:1000,lane:-1.5,v:82,side:0});
+        Object.assign(r.cars[2],{dist:1005,lane:-2,v:45});
+        VEGAS.sim(2.7);
+      },grid([{}],false,1,false,234).seed);
+      const {race,c}=await data(page),other=race.cars[2];
+      assert(!c.dnf&&other.dnf&&other.crash.flight&&other.crash.impact.by===0);
+      assert(await page.evaluate(()=>VEGAS.model(2).visible&&VEGAS.model(2).position.y>20));
+      await sim(page,1.8);
+      const [x,y]=await page.evaluate(()=>VEGAS.model(2).position.toArray());
+      assert(x>-130&&x<-90&&y<.06);
+      await sim(page,3.5);
+    }
+    await rememberBody(page,0);
+    await page.evaluate((city,seed,edge)=>{
+      const r=VEGAS.state.race;
+      r.seed=seed;
+      Object.assign(r.cars[0],{dist:city?34:122,lane:edge-.005,side:8,heading:.1,v:72});
+      VEGAS.sim(1/60);
+    },city,grid([{}],false,1,city,city?234:9321).seed,(city?street:oval).high);
+    const wall=(await data(page)).c;
+    assert(wall.dnf&&wall.crash.wall===(city?street:oval).high);
+    assert.match(await page.$eval('#message',el=>el.textContent),/Driver is OK!/);
+    if(city) {
+      assert(wall.crash.flight);
+      const position=()=>page.evaluate(()=>VEGAS.model(0).position.toArray());
+      await sim(page,.4);
+      assert(await page.evaluate(()=>{
+        const {actor,chute,flash}=VEGAS.responder(0);
+        return actor.visible&&chute.visible&&flash.visible&&!VEGAS.model(0).userData.helm.visible;
+      }));
+      await sim(page,1.54);
+      const [x,y]=await position();
+      assert(x>street.high+1.5&&y>15);
+      await shot(page,'damage-city-flight');
+      await sim(page,1.68);
+      const [lx,ly,lz]=await position();
+      assert(lx>street.high+10&&ly<.06&&Math.abs(lz+58)<.1);
+      assert(await page.evaluate(()=>{
+        const {flash,smoke}=VEGAS.responder(0);
+        return flash.visible&&smoke.visible&&flash.parent.scale.x<1&&
+          flash.parent.position.distanceTo(VEGAS.model(0).position)<.01;
+      }));
+      await sim(page,.86);
+      assert.deepEqual(await position(),[lx,ly,lz]);
+    } else {
+      assert.equal(wall.crash.kind,'contact');
+      await sim(page,2.17);
+      await checkDent(page,0);
+      await shot(page,'damage-crumpled');
+    }
+    await page.click('#menu');await page.click('#reset');await sim(page);
+  }
+  await page.click('#tracks button:first-child');await sim(page);
+  console.log('ok · both AI retirements and safe drivers, mesh dents, loose parts, city flight and landing in WebGL');
+}
 try {
   await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('server exited');})]);
   browser=await puppeteer.launch({executablePath:chrome,headless:true,args:[
@@ -257,6 +419,7 @@ try {
   assert.equal(await page.$eval('#driverName',el=>el.value),'WESTON');
   assert(await page.evaluate(()=>VEGAS.stats.triangles>1000&&document.querySelector('#road').width>0));
   await shot(page,'garage');
+  await damageScenes(page);
   await launch(page);
   const initial=await data(page);
   assert(initial.c.color==='#ec1525'&&initial.c.number===11&&!initial.c.gt);

@@ -1,7 +1,7 @@
 // Fixed-step racing in track coordinates. Distances in metres, time in seconds.
 // A circuit supplies length, road bounds, bend/line samples and pit geometry.
 // No Three.js, DOM or networking required to run a race.
-import {plan,eventsStep,crashStep,impactRisk,wallContact,slowZone,WATCH_AFTER} from './vegas-24-incidents.js';
+import {plan,eventsStep,crashStep,impactRisk,playerContact,wallContact,slowZone,WATCH_AFTER,CAUTION_TIME} from './vegas-24-incidents.js';
 
 export const clamp = (x,a,b) => Math.max(a,Math.min(x,b));
 export const wrap = (x,length) => ((x%length)+length)%length;
@@ -239,6 +239,10 @@ function contacts(r,track) {
       const dz=wrap(b.dist-a.dist+track.length/2,track.length)-track.length/2;
       const dx=b.lane-a.lane;
       if(Math.abs(dz)>=4.85||Math.abs(dx)>=2.12) continue;
+      if(a.human!==b.human) {
+        const player=a.human?a:b,ai=a.human?b:a,dir=a.human?1:-1;
+        if(!player.mate&&!player.autoPit&&playerContact(r,player,ai,track,dx*dir,dz*dir))continue;
+      }
       const front=dz>0?b:a, back=front===a?b:a;
       const closing=Math.max(0,back.v-front.v);
       const sideHit=Math.max(0,(a.side-b.side)*Math.sign(dx));
@@ -283,10 +287,11 @@ export function step(r,inputs,track,dt=STEP) {
     c.dist+=c.pit?pitStep(c,track,dt):drive(r,c,inputs[c.id],track,dt);
   }
   contacts(r,track);
-  if(r.yellow){
+  if(r.yellow)for(const car of r.cars){
     // Reserve a shoulder for the waving driver. Taper the lane gradually
     // on approach, including when the incident straddles the finish line.
-    const car=r.cars[r.yellow.id],wall=car.crash.wall,side=Math.sign(wall);
+    if(!car.dnf||r.elapsed>=car.crash.hit+CAUTION_TIME)continue;
+    const wall=car.crash.wall,side=Math.sign(wall);
     for(const c of r.cars){
       if(c.dnf||c.pit||c.finish)continue;
       const gap=Math.abs(wrap(car.dist-c.dist+track.length/2,track.length)-track.length/2);
