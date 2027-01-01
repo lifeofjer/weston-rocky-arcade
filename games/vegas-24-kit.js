@@ -1,7 +1,7 @@
 // Fixed-step racing in track coordinates. Distances in metres, time in seconds.
 // A circuit supplies length, road bounds, bend/line samples and pit geometry.
 // No Three.js, DOM or networking required to run a race.
-import {plan,eventsStep,crashStep,impactRisk,slowZone,WATCH_AFTER} from './vegas-24-incidents.js';
+import {plan,eventsStep,crashStep,impactRisk,wallContact,slowZone,WATCH_AFTER} from './vegas-24-incidents.js';
 
 export const clamp = (x,a,b) => Math.max(a,Math.min(x,b));
 export const wrap = (x,length) => ((x%length)+length)%length;
@@ -11,16 +11,21 @@ export function smooth(a,b,t) {
   return u*u*(3-2*u);
 }
 export const STEP=1/60, HOUR=60, END=24*HOUR, LAPS=5, SERVICE=8;
+export const MPH=1/.44704, TOP=200/MPH, STINT=180;
 export const teams=[
   ['Team Thunder','#ec1525'], ['Night Comets','#1365fb'], ['Desert Sparks','#ff9e12'],
   ['Turbo Tides','#00b79d'], ['Moon Bolts','#9b55ff'], ['Hot Peppers','#f23388'],
 ];
 export const paints=[...teams.map(t=>t[1]),'#fbf9ea','#24293a'];
 
+export function driverName(value) {
+  return String(value??'').replace(/[^a-z0-9]/gi,'').slice(0,12).toUpperCase();
+}
+export const driverLabel=c=>c.human?driverName(c.name)||'WESTON':teams[c.team][0];
 export function entry(data={}) {
   const team=clamp(data.team|0,0,teams.length-1);
   return {team, color:paints.includes(data.color)?data.color:teams[team][1],
-    number:clamp(data.number|0,1,99), gt:!!data.gt};
+    number:clamp(data.number|0,1,99), name:driverName(data.name)||'WESTON', gt:!!data.gt};
 }
 export function grid(players, endurance=false, level=1, street=false, seed=Math.random()*4294967296>>>0) {
   const cars=[], used=new Set();
@@ -29,6 +34,7 @@ export function grid(players, endurance=false, level=1, street=false, seed=Math.
     const slot=[6,7,0,1,2,3,4,5,8,9,10,11][id];
     const team=(id+1)%6;
     const kit=entry(human?players[id]:{team,gt:id%2,number:13+id*7});
+    if(!human)kit.name=teams[team][0];
     if(street){kit.rocket=true;kit.gt=false;}
     while(used.has(kit.number)) kit.number=kit.number%99+1;
     used.add(kit.number);
@@ -36,7 +42,7 @@ export function grid(players, endurance=false, level=1, street=false, seed=Math.
     cars.push({...kit,id,human,dist:-4-8*Math.floor(slot/2)-slot%2*2,lane,
       v:0,side:0,heading:0,dnf:0,lap:0,lapStart:0,best:0,finish:0,pass:0,target:lane,draft:0,hit:0,
       fuel:1,tires:1,stint:0,box:false,pit:'',service:0,swaps:0,mate:false,
-      stops:0,change:false,takeOver:false});
+      stops:0,change:false,takeOver:false,autoPit:false});
   }
   const race={cars,street,endurance:endurance&&!street,laps:street&&endurance?70:LAPS,
     level,elapsed:0,done:false,seed};
@@ -53,15 +59,25 @@ export function clock(seconds) {
 export function telemetry(race,car) {
   const board=order(race), p=board.indexOf(car);
   return {board,position:p+1,lap:race.endurance?car.lap+1:Math.min(race.laps,car.lap+1),
-    mph:Math.round(car.v*2.237),time:clock(race.elapsed),hours:race.elapsed/HOUR,
+    mph:Math.round(car.v*MPH),time:clock(race.elapsed),hours:race.elapsed/HOUR,
     stint:clock(car.stint), gap:p?(board[p-1].dist-car.dist)/Math.max(1,car.v):0};
 }
 export function boxDue(r,c) {
   if(r.street)return r.laps===70&&!c.stops&&c.lap>=34+(c.human?0:c.id%5-2);
-  return r.endurance && c.stint>=180 && END-r.elapsed>30;
+  return r.endurance && c.stint>=STINT && END-r.elapsed>30;
 }
 export function requestBox(r,c) {
-  if(!c.pit && !c.finish && !c.dnf && !(r.street&&c.stops)) c.box=boxDue(r,c)||!c.box;
+  if(!c.pit&&!c.autoPit&&!c.finish&&!c.dnf&&!(r.street&&c.stops))c.box=boxDue(r,c)||!c.box;
+}
+// A single command hands the approach to the AI. The physical exchange
+// happens in the stall. A return request brings the teammate in next lap.
+export function selectDriver(r,c,playerNext) {
+  if(!r.endurance||!c.human||c.dnf||c.finish)return;
+  c.takeOver=playerNext;
+  const playerDriving=!c.mate;
+  c.autoPit=playerNext!==playerDriving;
+  if(c.pit==='in'||c.pit==='service')return;
+  c.box=c.autoPit||boxDue(r,c);
 }
 
 function traffic(c,cars,length) {
@@ -83,19 +99,35 @@ function traffic(c,cars,length) {
   return {gap,lead,pursuer,left,right};
 }
 
+function acceleration(c) {
+  return c.rocket?51*(1-.54*c.v/TOP):(c.gt?15.5:14.6)*(1-.65*c.v/TOP);
+}
+function wall(r,c,track) {
+  if(c.lane>track.low&&c.lane<track.high)return;
+  c.lane=clamp(c.lane,track.low,track.high);
+  const player=c.human&&!c.mate&&!c.autoPit;
+  if(player&&c.v>=25/MPH)wallContact(r,c,track);
+  else if(c.v>0){
+    // Nudge a scrape off the edge so it can't keep draining speed or
+    // trigger another hit while the driver is steering away.
+    c.lane-=Math.sign(c.lane)*.08;
+    if(!c.hit){c.hit=.24;c.v*=player?.97:.92;}
+  }
+  c.side=c.heading=0;
+}
+
 function drive(r,c,input,track,dt) {
-  const ai=!c.human||c.mate;
+  const ai=!c.human||c.mate||c.autoPit;
   const {gap,lead,pursuer,left,right}=traffic(c,r.cars,track.length);
   const bend=track.bend(c.dist), line=track.line(c.dist);
   const grip=.64+.36*c.tires;
-  const skill=ai?[.886,.985,1.03][r.level]+.014*Math.sin(c.id*17+c.lap*.9):1;
+  const skill=ai?[.94,r.street?.998:.985,1.025][r.level]+.014*Math.sin(c.id*17+c.lap*.9):1;
   // Cars gain speed in clean banking, lose it in the marbles or on worn tires.
-  let top=(c.gt?83:85) - bend*((c.gt?5:9)+Math.abs(c.lane-line)*.74+(1-grip)*21);
-  top=top*skill*(.91+.09*grip)+c.draft*6.2;
+  let top=TOP - bend*((c.gt?7:10)+Math.abs(c.lane-line)*.74+(1-grip)*21);
+  top=top*mix(Math.max(.985,skill),skill,bend)*(.91+.09*grip)+c.draft*6.2;
   if(r.street) {
     const pace=track.at(c.dist).speed;
-    top=pace*(ai?skill:1.015)*(.986+.014*c.tires)+c.draft*4;
-    if(!ai&&c.hit&&Math.abs(c.lane)>8)top=Math.min(top,46);
+    top=pace*(pace===TOP?Math.max(.985,skill):skill)*(.986+.014*c.tires)+c.draft*4;
     if(bend)top-=Math.abs(c.lane-line)*.42;
   }
   // Reserve power saves the last part of a tank. A tow also saves fuel.
@@ -126,10 +158,9 @@ function drive(r,c,input,track,dt) {
     if(lead&&gap<7.6) top=Math.min(top,Math.max(0,lead.v+(gap-6)*3));
   }
   if(slowZone(r,c,track.length))top=Math.min(top,36);
-  const want=(ai||input?.gas)?top:0;
+  const want=(ai||input?.gas)?Math.min(top,TOP):0;
   const brake=!ai&&input?.brake;
-  const acc=r.street?49*(1-.59*clamp(c.v/114,0,1))*skill:
-    (c.gt?14.8:13.8)*(1-.68*clamp(c.v/86,0,1))*skill;
+  const acc=acceleration(c)*skill*(1+.12*c.draft);
   const decel=want?(r.street||r.yellow?61:12):r.street?13:5;
   c.v=Math.max(0,c.v+(brake?-(r.street?69:24)*dt:clamp(want-c.v,-dt*decel,dt*acc)));
   if(r.street) {
@@ -153,13 +184,7 @@ function drive(r,c,input,track,dt) {
     c.side=mix(c.side,steer*8*grip*clamp(c.v/14,0,1)+drift,dt*6);
   }
   c.lane+=c.side*dt;
-  if(c.lane<track.low||c.lane>track.high) {
-    c.lane=clamp(c.lane,track.low,track.high);
-    impactRisk(r,c,track,Math.abs(c.side)*c.v/(r.street?755:495));
-    if(r.street&&!c.hit)c.v*=.78;
-    c.side=c.heading=0;
-    if(c.v>20) { c.hit=.24; c.v*=1-.32*dt; }
-  }
+  wall(r,c,track);
   if(r.endurance) {
     c.fuel=Math.max(0,c.fuel-dt*(.32+.68*c.v/80)*(1-.17*c.draft)/216);
     c.tires=Math.max(0,c.tires-dt*(.48+bend*.66+Math.abs(c.side)*.07)*c.v/80/246);
@@ -180,14 +205,16 @@ function pitStep(c,track,dt) {
         c.mate=c.human&&!c.mate&&!c.takeOver;
       }
       c.pit='exit';
-      c.takeOver=c.change=false;
+      c.autoPit=c.takeOver=c.change=false;
     }
     return 0;
   }
   c.side=c.heading=0;
   const approach=c.pit==='in';
-  const target=approach?Math.min(p.limit,Math.sqrt(24*Math.max(0,box-x))):p.limit;
-  c.v=clamp(target,c.v-dt*(c.rocket?56:32),c.v+dt*12);
+  // Normal race power all the way to the braking point for this stall.
+  const braking=c.rocket?52:32;
+  const stopSpeed=Math.sqrt(2*braking*Math.max(0,box-x));
+  c.v=Math.min(TOP,c.v+dt*acceleration(c),approach?stopSpeed:Infinity);
   const lane=mix(p.lane,p.stall,smooth(26,4,Math.abs(x-box)));
   c.lane=mix(c.pitFrom,lane,smooth(c.entryAt,p.start,x));
   if(approach&&x+c.v*dt>=box-.05) {
@@ -225,8 +252,8 @@ function contacts(r,track) {
         }
       } else {
         const split=(2.13-Math.abs(dx))*.5*Math.sign(dx||1);
-        a.lane=clamp(a.lane-split,track.low,track.high);
-        b.lane=clamp(b.lane+split,track.low,track.high);
+        a.lane-=split;b.lane+=split;
+        wall(r,a,track);wall(r,b,track);
         a.side*=.4; b.side*=.4;
       }
       a.hit=b.hit=.15;

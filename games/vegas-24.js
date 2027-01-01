@@ -1,8 +1,9 @@
 import {PlayTogether,roomFromUrl} from '../shared/play-together.js';
-import {grid,step,entry,order,telemetry,teams,paints,clamp,mix,STEP,SERVICE,boxDue,requestBox} from './vegas-24-kit.js';
+import {grid,step,entry,order,telemetry,teams,paints,clamp,mix,STEP,SERVICE,STINT,TOP,
+  clock,driverName,driverLabel,boxDue,requestBox,selectDriver} from './vegas-24-kit.js';
 import {pose,oval} from './vegas-24-oval.js';
-import {street,streetPose} from './vegas-24-street.js';
-import {incident,WATCH_AFTER,slowZone} from './vegas-24-incidents.js';
+import {street,streetPose,south} from './vegas-24-street.js';
+import {incident,localIncident,WATCH_AFTER,slowZone} from './vegas-24-incidents.js';
 import {createView} from './vegas-24-view.js';
 
 const $=id=>document.getElementById(id);
@@ -21,7 +22,19 @@ quality(high);
 for(const b of document.querySelectorAll('.quality')) b.onclick=()=>{
   quality(!high);localStorage.vegasQuality=high?'high':'medium';
 };
-const config={team:0,color:paints[0],number:11,gt:false};
+const config={team:0,color:paints[0],number:11,gt:false,name:driverName(localStorage.vegasDriver)||'WESTON'};
+$('driverName').value=config.name;
+$('driverName').oninput=e=>{
+  const field=e.target;
+  const name=driverName(field.value);
+  if(field.value!==name){
+    const caret=driverName(field.value.slice(0,field.selectionStart)).length;
+    field.value=name;field.setSelectionRange(caret,caret);
+  }
+  config.name=name||'WESTON';
+  try {localStorage.vegasDriver=config.name;} catch {}
+};
+$('driverName').onblur=()=>$('driverName').value=config.name;
 let level=1,endurance=false,ready=false,paused=false;
 const spawn=away=>({x:0,z:2,angle:Math.PI,inside:false,moving:false,away,target:null});
 const state={phase:'garage',race:null,id:0,walk:spawn(false),timer:0,brake:false};
@@ -135,6 +148,8 @@ addEventListener('keydown',e=>{
   keys.add(e.code);
   if(!e.repeat&&e.code==='KeyE'&&!$('action').hidden)action();
   if(!e.repeat&&e.code==='KeyP'&&!$('box').hidden)box();
+  if(!e.repeat&&e.code==='KeyC'&&!$('swap').hidden)changeDriver();
+  if(!e.repeat&&e.code==='KeyL'&&state.phase==='race')toggleTower();
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 
@@ -182,7 +197,7 @@ function connect(code) {
       if(net!==client||from!==peer||!client.isHost||!isRace())return;
       const c=state.race.cars[1];
       if(ev.type==='box')requestBox(state.race,c);
-      if(ev.type==='drive')c.takeOver=!!ev.value;
+      if(ev.type==='drive')selectDriver(state.race,c,!!ev.value);
     },
     onWorld(world,from) {
       if(net!==client||from!==peer||!guest()||world.seq<=applied||world.race?.cars?.length!==12)return;
@@ -228,6 +243,7 @@ window.arcadeWhenReady(()=>{if(roomFromUrl())connect(roomFromUrl());});
 
 function start() {
   startAudio();
+  toggleTower(false);
   lastImpact=null;state.id=guest()?1:0;
   state.race=newRace(peer?(guest()?[entry(remote.config),config]:[config,entry(remote.config)]):[config]);
   state.phase='intro';state.timer=0;state.walk=spawn(false);
@@ -247,8 +263,14 @@ function toggleMenu() {
   if(open) text('settingsTitle',state.walk.inside?'Race control':paused?'Paused':'Live race');
 }
 $('menu').onclick=$('resume').onclick=toggleMenu;
+function toggleTower(open=$('tower').hidden) {
+  show('tower',open);show('board',!open);
+  $('board').setAttribute('aria-expanded',open);
+}
+$('board').onclick=()=>toggleTower(true);
+$('tower').onclick=()=>toggleTower(false);
 function standings(r,c) {
-  return order(r).map((o,i)=>'<span class="'+(o===c?'mine':'')+'">'+(i+1)+' &nbsp; #'+Number(o.number)+
+  return order(r).map((o,i)=>'<span class="'+(o===c?'mine':'')+'"><b>P'+(i+1)+' &nbsp; #'+Number(o.number)+'</b> '+driverLabel(o)+
     (o.dnf?' · DNF L'+Number(o.dnf):' · L'+Number(o.lap))+'</span>').join('');
 }
 function finish(live=false) {
@@ -297,6 +319,9 @@ function action() {
   } else w.target=[1.35,1.46];
 }
 $('action').onclick=action;
+$('goGrid').onclick=()=>{
+  state.phase='grid';state.walk=spawn(false);clearInput();
+};
 function walkToVan() {
   if(state.phase==='race'){
     state.walk=spawn(true);state.phase='walk';clearInput();
@@ -315,10 +340,14 @@ function box(){
 $('box').onclick=box;
 function chooseDriver(value) {
   if(guest())net.sendEvent({type:'drive',value});
-  else me().takeOver=value;
+  else selectDriver(state.race,me(),value);
 }
+function changeDriver() {
+  if(state.walk.away)watch();
+  chooseDriver(me().mate);
+}
+$('changeDriver').onclick=changeDriver;
 $('drive').onclick=()=>chooseDriver(true);
-$('pitChoice').onclick=()=>chooseDriver(false);
 $('skip').onclick=()=>{
   if(net?.code||!me().mate||me().dnf)return;
   watch();
@@ -417,14 +446,14 @@ function radar(r,c) {
   if(r.street){
     for(let i=0;i<=180;i++){
       const p=streetPose(i*street.length/180);
-      map.lineTo(180-p.z*.399,165+p.x*.363);
+      map.lineTo(180-p.z*150/south,165+p.x*.363);
     }
   } else map.roundRect(23,30,314,128,64);
   map.strokeStyle='#8491a6';map.lineWidth=13;map.stroke();
   for(const other of [...r.cars,c]){
     if(other.dnf&&r.yellow?.id!==other.id)continue;
     const p=(r.street?streetPose:pose)(other.dist);
-    map.beginPath();map.arc(180-p.z*(r.street?.399:.383),r.street?165+p.x*.363:94+p.x*.383,other===c?12:7,0,Math.PI*2);
+    map.beginPath();map.arc(180-p.z*(r.street?150/south:.383),r.street?165+p.x*.363:94+p.x*.383,other===c?12:7,0,Math.PI*2);
     map.fillStyle=other.color;map.fill();map.lineWidth=other===c?4:1;map.strokeStyle='white';map.stroke();
   }
   map.textAlign='center';map.fillStyle='#ffffff';map.font='900 italic 24px Arial';map.fillText(r.street?'STREET':'VEGAS 24',180,101);
@@ -441,7 +470,7 @@ function hud() {
   const foot=phase==='walk',intro=phase==='intro',race=phase==='race',stopped=race&&c.pit==='service';
   const watching=race&&spectating();
   const target=watching?order(r).find(o=>!o.dnf&&!o.finish)||c:c;
-  const driving=phase==='approach'||phase==='countdown'||(race&&!c.dnf&&!c.mate&&!c.pit&&!c.finish);
+  const driving=phase==='approach'||phase==='countdown'||(race&&!c.dnf&&!c.mate&&!c.autoPit&&!c.pit&&!c.finish);
   const data=telemetry(r,target),meter=driving||race||phase==='grid';
   const best=target.best?target.best.toFixed(2)+'s':'—';
   if(!$('settings').hidden) {
@@ -453,17 +482,27 @@ function hud() {
   show('pads',touch&&(foot||driving));show('stick',foot);
   show('steer',!foot);show('pedals',!foot);
   show('action',intro||foot&&!w.away||w.inside);
+  show('goGrid',intro||foot&&!w.away&&!w.inside);
   show('goVan',foot||race&&c.mate&&!c.pit);
   show('watch',foot&&w.away);
   show('skip',race&&c.mate&&!c.pit&&!net?.code);
   show('drive',stopped&&c.change&&!c.mate);
   show('skipRace',watching);
-  show('box',race&&!c.pit&&!c.mate&&!c.finish&&!c.dnf&&!(r.street&&c.stops));
-  $('actions').classList.toggle('racing',race&&!c.pit&&!c.mate&&!c.dnf);
+  show('box',race&&driving&&!(r.street&&c.stops));
+  $('actions').classList.toggle('racing',race&&!c.dnf);
   $('callout').classList.toggle('van',w.inside);
   text('box',c.box?(boxDue(r,c)?'Pit queued':'Cancel pit'):'Pit stop');
-  $('pitChoice').setAttribute('aria-pressed',!c.takeOver);
-  show('pitChoice',stopped&&c.change&&!c.mate);
+  const swap=(race||w.away)&&r.endurance&&!c.dnf&&!c.finish;
+  show('swap',swap);
+  if(swap) {
+    const due=boxDue(r,c),coming=c.pit==='in'||stopped||c.autoPit;
+    $('swap').classList.toggle('away',w.away);
+    $('swap').classList.toggle('due',due||stopped);
+    $('changeDriver').setAttribute('aria-pressed',c.autoPit);
+    text('driverAction',c.mate?'TAKE THE WHEEL':'CHANGE DRIVER');
+    text('stint',coming?(c.mate||c.takeOver?'You drive next':'Teammate next'):
+      due?'Time to change!':'Stint  '+clock(Math.max(0,Math.ceil(STINT-c.stint))));
+  }
   $('drive').setAttribute('aria-pressed',c.takeOver);
   text('goVan',w.inside?'Walk out':'Driver Van');
   text('action',intro?'Skip intro':w.inside?'Control screen':Math.hypot(w.x-3,w.z)<3.03?'Get in car':'Walk to car');
@@ -486,23 +525,25 @@ function hud() {
       [...$('jobs').children].forEach((b,i)=>b.classList.toggle('done',c.service>3+i*1.69));
       $('jobs').children[1].textContent=r.street?'Wheel check':'Fuel';
       hint=r.street?'Fresh tires':!c.change?'Fresh tires and fuel':c.mate||c.takeOver?'Your turn next!':'Next up · Teammate';
-    } else if(c.pit)msg='Pit lane   ·   45 mph limit';
+    } else if(c.pit)msg=c.pit==='in'?'Entering pits':'Back on track!';
+    else if(c.autoPit)msg=c.mate?'Your turn at the next stop':'Auto pit · Teammate next';
     else if(c.box)msg=r.street?'Pit this lap · Fresh tires':boxDue(r,c)?'BOX THIS LAP - driver change':'Pit this lap';
     else if(c.mate)msg='Teammate driving   ·   '+data.stint;
     else if(r.elapsed<1.3)msg='GO!';
     else if(c.v<3)msg=touch?'Hold GAS to race':'Hold ↑ or W to race';
     else if(!r.endurance&&c.lap===r.laps-1)msg='Final lap!';
-    if(!c.pit&&!c.mate) {
-      if(c.fuel<.18)hint='Low fuel · Pit soon';
+    if(driving) {
+      if(Math.min(c.lane-course(r).low,course(r).high-c.lane)<1.6)hint='Watch the stripes!';
+      else if(c.fuel<.18)hint='Low fuel · Pit soon';
       else if(c.hit)hint='Steer clear!';
-      else if(c.draft>.16)hint='Draft boost  +'+Math.round(c.draft*(r.street?9:14))+' mph';
+      else if(c.draft>.16)hint='Draft boost!';
       else if(r.street&&r.elapsed<5)hint='Steer with the arrows · Brake for tight turns';
       else if(!r.street&&c.lane>6)hint='Steer left for the fast line';
       else if(r.elapsed<9)hint='Tuck behind a car to speed up';
     }
-    if(driving)keys='↑ Gas    ·    ← → Steer    ·    ↓ Brake    ·    P Pit    ·    Esc Menu';
+    if(driving)keys='↑ Gas    ·    ← → Steer    ·    ↓ Brake    ·    P Pit    ·    L Tower    ·    Esc Menu';
   }
-  const victim=r.yellow&&r.cars[r.yellow.id],out=race&&c.dnf&&!watching;
+  const victim=localIncident(r,c),out=race&&c.dnf&&!watching;
   const turn=race&&r.street&&driving&&!victim?street.at(c.dist).turn:0;
   show('turn',turn);
   if(turn)text('turn',(turn<0?'◀ LEFT':'RIGHT ▶')+(street.at(c.dist).k?'':' SOON'));
@@ -511,6 +552,7 @@ function hud() {
     msg='Watching #'+target.number+' · Leader';
     hint='';
   } else if(out) {
+    if(!$('tower').hidden)toggleTower(false);
     msg=c.crash.kind==='puncture'&&r.elapsed<c.crash.hit+.47?'TIRE POPPED!':'OUT OF THE RACE - Driver is OK!';
     hint=r.elapsed>=c.crash.hit&&msg==='TIRE POPPED!'?'Driver is OK!':'';
     keys='';
@@ -535,9 +577,9 @@ function hud() {
   const start=clamp(data.position-2,0,9);
   markup('board',data.board.slice(start,start+3).map((o,i)=>
     '<div class="'+(o===c?'me':'')+'" style="--car:'+paints[paints.indexOf(o.color)]+'"><b>'+(start+i+1)+' &nbsp; #'+Number(o.number)+'</b><span>'+
-    (o.dnf?'DNF':o===c?'YOU':o.human?'FRIEND':teams[o.team][0])+'</span></div>').join(''));
+    driverLabel(o)+(o.dnf?' · OUT':'')+'</span></div>').join(''));
   text('speed',String(data.mph));text('gear',1+Math.min(5,Math.floor(target.v/14)));
-  $('rev').style.width=clamp(target.v/(r.street?114:87)*100,0,100)+'%';
+  $('rev').style.width=clamp(target.v/TOP*100,0,100)+'%';
   show('wear',r.endurance||r.laps===70);
   $('wear').classList.toggle('tiresOnly',r.street);
   $('fuel').value=target.fuel;$('tires').value=target.tires;
@@ -551,7 +593,7 @@ function draw(now) {
     const motor=sound&&c&&!c.dnf&&!paused&&['race','approach'].includes(state.phase);
     const r=state.race;
     if(state.phase==='race'&&r.yellow&&!paused){
-      const a=r.cars[r.yellow.id].crash;
+      const a=localIncident(r,me()).crash;
       const pop=a.kind==='puncture'&&r.elapsed<a.hit;
       const stamp=pop?a.start:a.hit;
       if(stamp!==lastImpact) {

@@ -43,10 +43,10 @@ export function rescue(parent) {
   const flash=new T.InstancedMesh(new T.SphereGeometry(1,18,14),heat,16);
   g.add(flash);flash.frustumCulled=false;
   const focus=new T.Vector3(),cam=new T.PerspectiveCamera(45,1,.1,1200);
-  function animate(r,model) {
+  function animate(r,model,car) {
     g.visible=!!model;
     if(!model)return;
-    const car=r.cars[r.yellow.id],a=car.crash,t=r.elapsed-a.hit;
+    const a=car.crash,t=r.elapsed-a.hit;
     const pop=a.kind==='puncture',boom=a.kind==='explosion',side=-Math.sign(a.wall);
     g.position.copy(model.position);
     g.rotation.set(0,model.rotation.y-(car.spin||0),model.rotation.z,'YXZ');
@@ -59,8 +59,9 @@ export function rescue(parent) {
       }
       model.userData.wheels[3].visible=false;
     }
-    const climb=smooth(.21,1.09,t);
-    actor.visible=t>.21;
+    const exit=a.start===a.hit?.75:.21;
+    const climb=smooth(exit,exit+.88,t);
+    actor.visible=t>exit;
     actor.position.set(side*2.39*climb,.91*Math.sin(climb*Math.PI),climb*.25);
     actor.rotation.y=side*.44;
     actor.scale.y=.43+climb*.57;

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {box,bar,cyl,mesh,group,tex,ink,panel,sign,bake} from './vegas-24-models.js';
-import {street,streetPose as point} from './vegas-24-street.js';
-import {ribbon,checker} from './vegas-24-track.js';
+import {street,streetPose as point,south} from './vegas-24-street.js';
+import {ribbon,checker,barrierEdges} from './vegas-24-track.js';
 
 const length=street.length,pi=Math.PI;
 const colors=['#21e9ff','#ff399f','#ffc253','#996bff'];
@@ -91,6 +91,7 @@ export function stripCircuit(parent,cars) {
   const dark=ink(0x111329),steel=ink(0x485571),lit=ink(0xfafaff),gold=ink(0xffce57);
   const neon=colors.map(c=>ink(c));
   const road=pavement(g,gold,random);
+  barrierEdges(g,street,point);
   const lamps=[],tints=[];
   function glow(x,y,z,color) {
     lamps.push(x,y,z);tints.push(...new T.Color(color).toArray());
@@ -124,7 +125,7 @@ export function stripCircuit(parent,cars) {
     const x=side*9.75,from=side<0?street.pit.leave:0,to=side<0?length+street.pit.enter:length;
     const accent=neon[side<0?0:1];accent.side=T.DoubleSide;
     band(side>0?wall:otherWall,x,x,Math.round((to-from)/7),0,1.25,from,to);
-    band(accent,x*.997,x*.997,1,1.18,1.31,from,to);
+    band(accent,x*.997,x*.997,1,1.34,1.47,from,to);
     band(meshFence,x,x,Math.round((to-from)/5),1.31,5.4,from,to);
     band(lit,x*.91,x*.91+.116,1,.012);
     band(dash,side*3.2,side*3.2+.113,159,.012);
@@ -138,7 +139,8 @@ export function stripCircuit(parent,cars) {
     for(let i=0;i<360;i++){
       const s=i*length/360,p=point(s,side*9.84);
       if(s>=from&&s<=to)box(fittings,steel,p.x,2.71,p.z,.119,5.45,.119);
-      if(i%5)continue;
+      // Leave the sightline to the fountain plaza scoreboard clear.
+      if(i%5||side<0&&s<112)continue;
       const pole=point(s,side*(s<from||s>to?25:10.34)),bulb=point(s,side*7.43);
       box(fittings,steel,pole.x,5.85,pole.z,.19,11.7,.19);
       bar(fittings,steel,[pole.x,11.6,pole.z],[bulb.x,12,bulb.z],.093);
@@ -197,7 +199,7 @@ export function stripCircuit(parent,cars) {
   for(const x of [-505,-440,-204,-133,-69,54,126])for(let z=-502;z<525;z+=57){
     if(x===-69&&Math.abs(z+185)<94||x===54&&Math.abs(z+183)<92||
        x===-204&&z>45&&z<287||x===-440&&z>331&&z<410)continue;
-    if(x>-440&&x<0&&Math.abs(Math.abs(z)-375)<51)continue;
+    if(x>-440&&x<0&&Math.abs(z-(z>0?south:-375))<51)continue;
     tower(x,z,29+random()*16,43+random()**2*119,index++);
   }
   for(let i=0;i<13;i++)for(const s of [-1,1])tower(i*51-495,479*s,39,50+random()*121,index++);

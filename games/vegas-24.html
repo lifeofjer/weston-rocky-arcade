@@ -35,6 +35,7 @@
       <button aria-pressed="true">Stock Car Oval</button>
       <button aria-pressed="false">Vegas Street Circuit</button>
     </div>
+    <label id="driverLabel">Driver<input id="driverName" value="WESTON" maxlength="12" pattern="[A-Za-z0-9]{1,12}" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
     <div class="row">
       <label>Team<select id="team"></select></label>
       <label id="numLabel">Number<input id="number" type="number" inputmode="numeric" min="1" max="99" value="11"></label>
@@ -63,7 +64,8 @@
   <button id="menu" aria-label="Game menu">Ⅱ</button>
   <div id="hud" hidden>
     <div id="timing"><div id="pos"></div><div id="laps"></div><div id="time"></div></div>
-    <div id="board"></div>
+    <button id="board" aria-label="Show all 12 positions" aria-controls="tower" aria-expanded="false"></button>
+    <button id="tower" aria-label="Close full standings" hidden><canvas id="towerScreen" width="768" height="896"></canvas></button>
     <canvas width="360" height="188" id="radar" aria-label="Track map"></canvas>
     <div id="dash">
       <div class="bar"><i id="rev"></i></div>
@@ -78,9 +80,14 @@
   <div id="turn" hidden></div>
   <div id="actions">
     <button id="action" class="gold"></button><button id="goVan">Driver Van</button>
+    <button id="goGrid">Go to grid</button>
     <button id="box">Pit stop</button><button id="watch">Watch car</button>
     <button id="skipRace" class="gold">Skip to results</button>
-    <button id="skip">Skip stint</button><button id="pitChoice">Watch teammate</button><button id="drive">I’ll drive next</button>
+    <button id="skip">Skip stint</button><button id="drive">I’ll drive next</button>
+  </div>
+  <div id="swap" hidden>
+    <div id="stint"></div>
+    <button id="changeDriver" class="gold" aria-keyshortcuts="C"><span id="driverAction">CHANGE DRIVER</span><kbd>C</kbd></button>
   </div>
   <div id="keys"></div>
   <div id="pads" hidden>

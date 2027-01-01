@@ -9,7 +9,7 @@ import {once} from 'node:events';
 import {WebSocket} from 'ws';
 import fs from 'node:fs';
 import path from 'node:path';
-import {grid,step,order,STEP,END,HOUR} from '../games/vegas-24-kit.js';
+import {grid,step,order,telemetry,requestBox,entry,STEP,END,HOUR} from '../games/vegas-24-kit.js';
 import {street,streetPose} from '../games/vegas-24-street.js';
 import {incident} from '../games/vegas-24-incidents.js';
 import {oval} from '../games/vegas-24-oval.js';
@@ -30,13 +30,61 @@ const url=base+'/games/vegas-24.html?test';
 const errors=[];
 const shots=process.env.VEGAS_SHOTS;
 const streetShots=process.env.STREET_SHOTS;
+const tuneShots=process.env.TUNE_SHOTS;
+if(tuneShots)fs.mkdirSync(tuneShots,{recursive:true});
 if(streetShots)fs.mkdirSync(streetShots,{recursive:true});
 if(shots)fs.mkdirSync(shots,{recursive:true});
 async function shot(page,name) {
-  const dir=name.startsWith('street-')?streetShots:shots;
+  const dir=name.startsWith('tune-')?tuneShots:name.startsWith('street-')?streetShots:shots;
   if(dir)await page.screenshot({path:path.join(dir,name+'.png')});
 }
 
+function tuningChecks() {
+  assert.equal(entry({name:'  '}).name,'WESTON');
+  assert.equal(entry({name:'<ab>c!123456789xyz'}).name,'ABC123456789');
+  for(const track of [oval,street]){
+    const setup=()=>grid([{number:11}],false,1,track===street,9321);
+    for(const side of [-1,1])for(const mph of [21,26,195]){
+      // Glancing contact at the very start, with an existing yellow and a
+      // recent bump. None of these may mask an actual wall touch.
+      const r=setup(),c=r.cars[0],edge=side<0?track.low:track.high;
+      incident(r,r.cars[2],'contact',track);
+      Object.assign(c,{dist:100,lane:edge-side*.0001,side:side*.5,heading:side*.01,v:mph*.44704,hit:.15});
+      step(r,[{steer:side}],track);
+      assert.equal(!!c.dnf,mph>=25);
+      if(!c.dnf){assert(c.hit>0&&c.v>0);continue;}
+      assert.equal(c.crash.wall,edge);
+      assert.equal(c.v,0);
+      step(r,[],track);
+      assert(c.spin&&r.yellow.id===0);
+    }
+    const bump=setup();
+    Object.assign(bump.cars[0],{dist:100,lane:track.high-.1,v:42});
+    Object.assign(bump.cars[1],{dist:100,lane:track.high-1.8,v:42});
+    step(bump,[{gas:true}],track);
+    assert.equal(bump.cars[0].crash.wall,track.high);
+    const r=setup(),c=r.cars[0],p=track.pit;
+    c.dist=track.length+p.enter-2;
+    c.v=89;
+    requestBox(r,c);
+    let entrySpeed=0,exitSpeed=0;
+    for(let i=0;i<30/STEP;i++){
+      step(r,[],track);
+      if(!c.pit&&c.stops)break;
+      const x=c.dist-c.pitLine;
+      if(c.pit==='in'&&x>=p.start&&!entrySpeed)entrySpeed=telemetry(r,c).mph;
+      if(c.pit==='exit'&&x<=p.end)exitSpeed=telemetry(r,c).mph;
+    }
+    assert(entrySpeed>150&&exitSpeed>100&&c.stops===1&&!c.pit&&!c.dnf);
+    const race=setup(),peaks=race.cars.map(()=>0);
+    for(let i=0;i<20/STEP;i++){
+      step(race,[{gas:true}],track);
+      for(const car of race.cars)peaks[car.id]=Math.max(peaks[car.id],car.v/.44704);
+    }
+    assert(peaks[0]>199&&Math.max(...peaks.slice(1))>199&&Math.max(...peaks)<200.1);
+    console.log('ok ·',race.street?'street':'oval','· wall touch, slow scrape, 200 mph player and AI, pit entry/exit',entrySpeed,exitSpeed,'mph');
+  }
+}
 function strategyChecks() {
   const pace=[];
   for(const level of [0,1,2]){
@@ -57,16 +105,15 @@ function strategyChecks() {
   const c=race.cars[0];
   for(let i=1;i<=END/STEP;i++) {
     step(race,[{gas:true}],oval);
-    if(c.pit&&c.dist-c.pitLine>=oval.pit.start)assert(c.v<=oval.pit.limit+.01);
     if(i===60/STEP)assert(Math.abs(race.elapsed/HOUR-1)<.0001);
     if(i<END/STEP)assert(!race.done);
   }
   assert(race.done&&race.elapsed===1440&&c.swaps>=5&&race.cars.every(o=>o.dnf||o.lap>30));
   assert.equal(race.cars.filter(o=>o.dnf).length,4);
-  console.log('ok · full 24 minutes, speed limiter and repeated driver changes');
+  console.log('ok · full 24 minutes and repeated driver changes');
 }
 function streetChecks(){
-  assert(street.length>oval.length);
+  assert(street.length>2150.69&&street.length>oval.length);
   assert(Math.abs(streetPose(-.001).z-.001)<.0001);
   const r=grid([{number:11}],true,1,true,234),c=r.cars[0];
   let steer=0,passing=false,braking=false,lap=0;
@@ -80,7 +127,7 @@ function streetChecks(){
     step(r,[{gas:true,steer,brake:r.warning?.id===0}],street);
     if(c.lap>lap) {lap=c.lap;laps.push(c.lapStart);}
     passing||=r.cars.some(o=>o.pass>0);
-    braking||=c.lap>0&&street.bend(c.dist)>.6&&c.v<70;
+    braking||=c.lap>0&&street.bend(c.dist)>.6&&c.v<77;
   }
   const times=laps.slice(1).map((x,i)=>x-laps[i]).sort((a,b)=>a-b);
   assert(r.done&&c.lap===70&&c.stops===1&&!c.swaps&&braking&&passing);
@@ -109,6 +156,7 @@ function streetChecks(){
   }
   console.log('ok · hard impacts cause retirements on both tracks and yellow clears');
 }
+tuningChecks();
 strategyChecks();
 streetChecks();
 let browser;
@@ -159,6 +207,42 @@ async function service(page) {
   const {c}=await data(page);
   assert.equal(c.pit,'service');assert(c.change&&c.v===0&&c.stint>180&&c.stint<240);
 }
+// Inspect what is actually drawn on the shared WebGL texture, including
+// the background pixel of each row. Do not use a second standings model.
+async function observeTower(page) {
+  await page.evaluate(()=>{
+    const ctx=document.querySelector('#towerScreen').getContext('2d');
+    const draw=ctx.fillText.bind(ctx);
+    ctx.fillText=(s,x,y,...args)=>{
+      if(s==='VEGAS 24')window.labels=[];
+      if(y>115)window.labels.push({s,y});
+      draw(s,x,y,...args);
+    };
+  });
+}
+async function checkTower(page) {
+  const rows=await page.evaluate(()=>{
+    const ctx=document.querySelector('#towerScreen').getContext('2d');
+    return window.labels.filter(({s})=>/^P\d+$/.test(s)).map(({y})=>({
+      labels:window.labels.filter(a=>a.y===y).map(a=>a.s),
+      gold:ctx.getImageData(12,y,1,1).data[0]===255
+    }));
+  });
+  const {race,id}=await data(page);
+  assert.equal(rows.length,12);
+  for(const [i,car] of order(race).entries()){
+    const {labels,gold}=rows[i];
+    assert.deepEqual(labels.slice(0,2),['P'+(i+1),'#'+car.number]);
+    assert.equal(gold,car.id===id);
+    if(car.human)assert.equal(labels[2],car.name);
+    assert(labels[2]&&/^(LEADER|OUT|\+\d)/.test(labels[3]));
+  }
+}
+async function directStart(page) {
+  await page.click('#start');await sim(page,.1);
+  await page.click('#goGrid');await sim(page,3.2);
+  assert.equal((await data(page)).phase,'race');
+}
 try {
   await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('server exited');})]);
   browser=await puppeteer.launch({executablePath:chrome,headless:true,args:[
@@ -169,6 +253,8 @@ try {
   const page=await open(browser);
   await page.click('#age6-yes');
   await sim(page);
+  await observeTower(page);
+  assert.equal(await page.$eval('#driverName',el=>el.value),'WESTON');
   assert(await page.evaluate(()=>VEGAS.stats.triangles>1000&&document.querySelector('#road').width>0));
   await shot(page,'garage');
   await launch(page);
@@ -177,12 +263,25 @@ try {
   assert.equal(initial.race.cars.filter(c=>!c.human).length,11);
   assert.equal(initial.race.level,1);
   await van(page);await toGrid(page);
+  await checkTower(page);
+  assert.match(await page.$eval('#board .me',el=>el.textContent),/WESTON/);
+  assert(await page.$eval('#swap',el=>el.hidden));
   await sim(page,10);
   const bank=await data(page);
   assert(oval.bend(bank.c.dist)>.9&&bank.c.v>60);
   await shot(page,'banking');
   if(process.env.VEGAS_CARD)await page.screenshot({path:path.join(root,'og/vegas-24.jpg'),quality:86});
-  await sim(page,32);
+  await page.evaluate(()=>VEGAS.sim(10,s=>s.race.elapsed>=15.6));
+  assert.equal(await page.$eval('#speed',el=>el.textContent),'200');
+  await shot(page,'tune-200-mph');
+  await page.evaluate(d=>VEGAS.sim(18,s=>s.race.cars[0].dist>=d),oval.length-87);
+  await checkTower(page);
+  await shot(page,'tune-oval-tower');
+  await page.click('#board');
+  assert(!(await page.$eval('#tower',el=>el.hidden)));
+  await shot(page,'tune-tower-screen');
+  await page.click('#tower');
+  await sim(page,13);
   const first=await data(page);
   assert(first.race.cars.every(c=>c.lap>=1));
   await sim(page,80);
@@ -201,13 +300,19 @@ try {
   assert(hour.c.fuel<.9&&hour.c.tires<.95);
   await sim(page,120);
   assert.match(await page.$eval('#message',el=>el.innerText),/BOX THIS LAP/i);
+  assert(await page.$eval('#swap',el=>el.classList.contains('due')));
+  await shot(page,'tune-stint');
   await service(page);
+  await page.click('#drive');assert((await data(page)).c.takeOver);
+  await page.click('#changeDriver');assert(!(await data(page)).c.takeOver);
   await sim(page,3.85);
   await shot(page,'driver-swap');
+  await shot(page,'tune-change-driver');
   await sim(page,5);
   const swap=await data(page);assert(swap.c.mate&&swap.c.swaps===1&&swap.c.fuel===1&&swap.c.tires===1);
   await page.keyboard.up('ArrowUp');await sim(page,26);
   assert((await data(page)).c.dist>swap.c.dist+480);
+  assert.equal(await page.$eval('#driverAction',el=>el.innerText),'TAKE THE WHEEL');
   await van(page);
   await page.click('#watch');await sim(page,85);
   assert((await data(page)).race.elapsed>300);
@@ -226,8 +331,72 @@ try {
   await page.keyboard.up('ArrowUp');
   console.log('ok · clock, service, AI stint, live van, skip, drive next and endurance finish');
 
+  const ipad=await open(await browser.createBrowserContext(),url,true);
+  await ipad.tap('#age6-yes');await sim(ipad);
+  await ipad.tap('#modes button:last-child');
+  await directStart(ipad);
+  const swapBounds=await (await ipad.$('#changeDriver')).boundingBox();
+  assert(swapBounds.width>=200&&swapBounds.height>=56);
+  await shot(ipad,'tune-ipad');
+  await ipad.tap('#changeDriver');
+  await sim(ipad,8);
+  const auto=await data(ipad);
+  assert(auto.c.autoPit&&auto.c.box&&auto.c.v>55&&auto.c.dist>150);
+  await ipad.evaluate(()=>VEGAS.sim(40,({race})=>race.cars[0].mate&&!race.cars[0].pit));
+  const teammate=await data(ipad);
+  assert(teammate.c.mate&&teammate.c.swaps===1&&teammate.c.stint<180);
+  await sim(ipad,6);
+  assert((await data(ipad)).c.dist>teammate.c.dist+300);
+  assert(await ipad.evaluate(()=>VEGAS.state.phase==='race'&&VEGAS.state.follow==null));
+  await shot(ipad,'tune-teammate');
+  await ipad.keyboard.press('KeyC');
+  assert((await data(ipad)).c.takeOver);
+  await ipad.evaluate(()=>VEGAS.sim(45,({race})=>!race.cars[0].mate&&!race.cars[0].pit));
+  const returned=await data(ipad);
+  assert(!returned.c.mate&&returned.c.stops===2&&returned.c.swaps===2);
+  await ipad.close();
+  console.log('ok · one tap mid-stint, AI approaches, swaps and drives, C returns car next stop');
+
   await page.click('#again');await sim(page);
   await page.click('#modes button:first-child');
+  await page.click('#driverName',{clickCount:3});
+  await page.keyboard.type('ace-12!3456789extra');
+  assert.equal(await page.$eval('#driverName',el=>el.value),'ACE123456789');
+  await directStart(page);
+  assert.equal((await data(page)).c.name,'ACE123456789');
+  assert.match(await page.$eval('#board .me',el=>el.textContent),/ACE123456789/);
+  await checkTower(page);
+  await page.keyboard.down('ArrowUp');await page.keyboard.down('ArrowLeft');
+  await page.evaluate(()=>VEGAS.sim(8,s=>s.race.cars[0].dnf));
+  await sim(page,.38);
+  const wall=await data(page);
+  assert(wall.c.dnf&&wall.c.spin&&wall.c.crash.wall===oval.low);
+  assert.match(await page.$eval('#message',el=>el.textContent),/OUT OF THE RACE - Driver is OK!/);
+  await shot(page,'tune-oval-crash');
+  await page.keyboard.up('ArrowUp');await page.keyboard.up('ArrowLeft');
+  await sim(page,7);await page.click('#skipRace');await sim(page);
+  await page.click('#again');await sim(page);
+  await page.click('#driverName',{clickCount:3});await page.keyboard.press('Backspace');
+  await page.click('#tracks button:last-child');
+  assert.equal(await page.$eval('#driverName',el=>el.value),'WESTON');
+  await directStart(page);
+  await page.keyboard.down('ArrowUp');await sim(page,1.55);
+  await shot(page,'tune-street-tower');
+  await sim(page,.99);
+  assert.equal(await page.$eval('#speed',el=>el.textContent),'200');
+  await checkTower(page);
+  await shot(page,'tune-street-200-mph');
+  await page.keyboard.down('ArrowLeft');
+  await page.evaluate(()=>VEGAS.sim(5,s=>s.race.cars[0].dnf));
+  await sim(page,1.28);
+  const streetWall=await data(page);
+  assert(streetWall.c.dnf&&streetWall.c.crash.wall===street.low);
+  assert.match(await page.$eval('#message',el=>el.textContent),/Driver is OK!/);
+  await shot(page,'tune-barrier-crash');
+  await page.keyboard.up('ArrowLeft');await page.keyboard.up('ArrowUp');
+  await sim(page,7);await page.click('#skipRace');await sim(page);
+  await page.click('#again');await sim(page);await page.click('#tracks button:first-child');
+  console.log('ok · garage name, highlighted 12-row towers, 200 mph HUD and real barrier crashes on both tracks');
   await page.click('#together');await page.click('#create');
   await page.waitForFunction(()=>document.querySelector('#roomStatus').innerText.startsWith('ROOM '));
   const code=await page.$eval('#roomStatus',el=>el.textContent.split(' ')[1]);
@@ -235,6 +404,7 @@ try {
   const roomCount=async()=> (await (await fetch(base+'/api/play/room/'+code)).json()).players;
   assert.equal(await roomCount(),1);
   await guest.tap('#age6-yes');
+  await observeTower(guest);
   await page.waitForFunction(()=>!document.querySelector('#start').disabled);
   assert.equal(await roomCount(),2);
   const extra=new WebSocket('ws://127.0.0.1:'+PORT+'/play');
@@ -246,6 +416,7 @@ try {
     assert.equal(await roomCount(),2);
   } finally { extra.close(); }
   await guest.select('#team','1');
+  await guest.click('#driverName',{clickCount:3});await guest.keyboard.type('star27');
   await guest.tap('#classes button:last-child');
   await guest.$eval('#number',el=>{el.value='27';el.dispatchEvent(new Event('input'));});
   await guest.tap('#quality');await guest.tap('#quality');
@@ -255,7 +426,9 @@ try {
   await guest.waitForFunction(()=>VEGAS.state.phase==='race');
   await sim(guest);
   const b=await data(guest);
-  assert(b.id===1&&b.c.number===27&&b.c.team===1&&b.c.gt);
+  assert(b.id===1&&b.c.number===27&&b.c.team===1&&b.c.gt&&b.c.name==='STAR27');
+  assert.equal((await data(page)).race.cars[1].name,b.c.name);
+  await checkTower(guest);
   assert.equal(b.race.cars.filter(c=>!c.human).length,10);
   const button=await guest.$('[data-key=ArrowUp]');
   const bounds=await button.boundingBox();
@@ -403,10 +576,14 @@ try {
   await page.click('#tracks button:last-child');
   await tablet.waitForFunction(()=>document.querySelector('#tracks button:last-child').getAttribute('aria-pressed')==='true');
   await launch(tablet);await toGrid(tablet);
-  await launch(page);await toGrid(page);await sim(page,5.6);
+  await launch(page);await toGrid(page);await sim(page,3.4);
   await tablet.waitForFunction(()=>VEGAS.state.phase==='race');
   await sim(tablet);
   assert((await data(tablet)).race.cars.every(c=>c.rocket));
+  // Stop on the straight during the host's yellow. Holding gas with no
+  // steering through the first bend is now a guaranteed retirement.
+  await tablet.keyboard.down('ArrowDown');
+  await page.waitForFunction(()=>VEGAS.friendInput?.brake);
   await force('explosion');await sim(page,2);
   const impact=await data(page);
   await tablet.waitForFunction(t=>VEGAS.state.race.elapsed===t,{},impact.race.elapsed);
@@ -415,11 +592,13 @@ try {
   assert.match(await tablet.$eval('#callout',el=>el.textContent),/Driver is OK!/);
   await sim(page,6);await page.click('#skipRace');await sim(page);
   assert(await page.evaluate(()=>VEGAS.state.live&&VEGAS.state.phase==='results'));
+  await tablet.keyboard.up('ArrowDown');
+  await page.waitForFunction(()=>VEGAS.friendInput?.gas&&!VEGAS.friendInput.brake);
   const before=await data(tablet);
   await sim(page,2);
   await tablet.waitForFunction(t=>VEGAS.state.race.elapsed>t,{},before.race.elapsed+1);
   const after=await data(tablet);
-  assert(after.c.dist>before.c.dist&&after.phase==='race');
+  assert(!after.c.dnf&&after.c.dist>before.c.dist+50&&after.phase==='race');
   await sim(page,205);
   await tablet.waitForFunction(()=>VEGAS.state.phase==='results');
   const shared=await data(tablet);

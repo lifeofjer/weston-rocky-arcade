@@ -1,10 +1,11 @@
 // Round each intersection with an exact circular arc. Distance, steering,
 // the road mesh and the map all use the same centreline in metres.
-import {clamp,smooth,wrap} from './vegas-24-kit.js';
+import {clamp,smooth,wrap,TOP} from './vegas-24-kit.js';
 
+export const south=393;
 const blocks=[
   [0,-375,83],[-265,-375,66],[-265,-194,50],[-390,-194,54],
-  [-390,45,65],[-302,133,49],[-390,221,56],[-390,375,72],[0,375,85]
+  [-390,45,65],[-302,133,49],[-390,221,56],[-390,south,72],[0,south,85]
 ];
 const parts=[], corners=[];
 let x=0,z=0,yaw=0,length=0;
@@ -44,16 +45,16 @@ export function streetPose(s,lane=0) {
 // target crosses from the outside kerb to the apex and unwinds on exit.
 const profile=Array.from({length:Math.ceil(length)},(_,i)=>{
   const s=i*length/Math.ceil(length);
-  let speed=114,line=0,turn=0;
+  let speed=TOP,line=0,turn=0;
   for(const {start,end,k} of corners){
     const before=start-s,after=s-end,mid=(start+end)/2;
-    const limit=Math.sqrt(79/Math.abs(k));
-    if(after<=0) speed=Math.min(speed,Math.sqrt(limit*limit+2*54*Math.max(0,before)));
+    const limit=Math.sqrt(108/Math.abs(k));
+    if(after<=0) speed=Math.min(speed,Math.sqrt(limit*limit+2*46*Math.max(0,before)));
     if(before<85&&after<65){
       const apex=smooth(start-24,mid,s)*smooth(end+24,mid,s);
       line+=Math.sign(k)*(2.9*smooth(85,12,before)*smooth(65,10,after)-7*apex);
     }
-    if(!turn&&before<60&&after<-5)turn=-Math.sign(k);
+    if(!turn&&before<80&&after<-5)turn=-Math.sign(k);
   }
   return {speed,line:clamp(line,-5,5),turn,k:segment(s).k};
 });
@@ -61,7 +62,7 @@ function at(s){return profile[Math.floor(wrap(s,length)/length*profile.length)];
 
 export const street={
   length,low:-8.4,high:8.4,pit:{enter:-271,start:-128,end:106,leave:204,
-    lane:-15,stall:-21,box:id=>-72+id*12,limit:20},
+    lane:-15,stall:-21,box:id=>-72+id*12},
   corners,at,line:s=>at(s).line,bend:s=>Math.abs(at(s).k)*49,
   progress:(s,lane)=>1/(1+at(s).k*lane)
 };

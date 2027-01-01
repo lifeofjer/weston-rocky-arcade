@@ -5,7 +5,7 @@ const halfLap=2*HALF+ARC;
 export const oval={
   length:halfLap*2, low:-10, high:10,
   pit:{enter:-307,start:-175,end:152,leave:237,lane:-18,stall:-24,
-    box:id=>-78+id*13,limit:20},
+    box:id=>-78+id*13},
   bend(s) {
     const t=wrap(s,halfLap)-HALF;
     return smooth(-70,55,t)*smooth(ARC+65,ARC-45,t);
