@@ -65,6 +65,30 @@ export function ribbon(g,m,a,b,repeat=1,y0=0,y1=y0,from=0,to=oval.length,point=p
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices);geo.computeVertexNormals();
   const road=mesh(g,geo,m);road.castShadow=false;
 }
+// The painted edge continues through the pit openings. Only a queued pit
+// entry can cross it. The upright stripes sit above the wall lettering.
+export function barrierEdges(g,track,point) {
+  const stripes=ink(0xffffff,tex(64,256,c=>{
+    c.fillStyle='#ffdc22';c.fillRect(0,0,64,256);
+    c.fillStyle='#12162c';
+    c.transform(1,-.85,0,1,0,0);
+    for(let i=0;i<3;i++)c.fillRect(5,i*128,54,58);
+  }));
+  stripes.side=T.DoubleSide;
+  const divider=ink(0xdfe9f8);
+  divider.side=T.DoubleSide;
+  for(const side of [-1,1]) {
+    const x=side*(track.high+1.12);
+    const start=side<0?track.pit.leave:0,end=track.length+(side<0?track.pit.enter:0);
+    ribbon(g,stripes,x-side*.48,x,Math.round(track.length/3.8),.035,.035,0,track.length,point);
+    ribbon(g,stripes,x,x,Math.round((end-start)/3.8),.85,1.34,start,end,point);
+    if(side<0) {
+      const {start:from,end:to}=track.pit;
+      ribbon(g,divider,x,x,1,0,.85,from,to,point);
+      ribbon(g,stripes,x,x,Math.round((to-from)/3.8),.85,1.34,from,to,point);
+    }
+  }
+}
 function facade() {
   return tex(256,512,(c,w,h)=>{
     c.fillStyle='#151d32';c.fillRect(0,0,w,h);
@@ -127,8 +151,8 @@ export function circuit(parent,cars) {
   ribbon(g,mat(0x57585e),-32,-11.5,1,0,0,-HALF,HALF);
   ribbon(g,wall,11.5,11.5,1,0,1.25);
   ribbon(g,fence,11.51,11.51,380,1.25,5.6);
-  ribbon(g,wall,-11.45,-11.45,1,0,.87,HALF,oval.length+oval.pit.enter);
-  ribbon(g,ink(0xff303b),11.43,11.43,1,.93,1.21);
+  ribbon(g,wall,-11.45,-11.45,1,0,.87,oval.pit.leave,oval.length+oval.pit.enter);
+  barrierEdges(g,oval,pose);
   ribbon(g,ink(0xffffff,checker),-11.5,11.5,1,.023,.023,-.85,.85);
   ribbon(g,yellow,-21,-20.78,1,.018,.018,-197,202);
   ribbon(g,wall,-14.7,-14.48,1,.019,.019,-197,202);

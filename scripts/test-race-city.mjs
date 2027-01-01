@@ -109,7 +109,12 @@ function check(cond, msg) {
 }
 
 async function canvas() {
-  return page.evaluate(() => window.RACE.sampleCanvas());
+  // RACE.sim advances physics only. Let the game draw a frame into the
+  // new buffer after a resize, split change or graphics-quality switch.
+  return page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    return window.RACE.sampleCanvas();
+  });
 }
 function notBlack(c, label, { split = false } = {}) {
   check(c && !c.lost, `${label} WebGL context alive lost=${c && c.lost}`);
@@ -153,6 +158,7 @@ await page.evaluate(() => {
 let st = await R();
 check(st.me && (st.me.air || st.me.y > 1.2 || st.me.mph > 5), `fly/boost moved the roadster y=${st.me && st.me.y} mph=${st.me && st.me.mph} air=${st.me && st.me.air}`);
 await shot('race-city-fly.jpg');
+await page.evaluate(() => window.RACE.unboost());
 
 // Hold-altitude flight: F toggles, stays up, climb/dive/flip, glide, wheel landing
 await page.evaluate(() => {
@@ -160,7 +166,8 @@ await page.evaluate(() => {
   R.pickMap('utah');
   R.chooseCar(R.ROADSTER);
   R.startPlay('free');
-  R.pose(0, -80, 0);
+  // Use the clear road beside the bus route, away from the train crossing.
+  R.pose(50, -80, Math.PI);
   R.setVel(18);
   R.setFly(true);
   R.sim(0.4);

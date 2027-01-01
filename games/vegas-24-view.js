@@ -6,6 +6,8 @@ import {circuit,skyDome} from './vegas-24-track.js';
 import {streetPose,street} from './vegas-24-street.js';
 import {stripCircuit} from './vegas-24-strip.js';
 import {rescue} from './vegas-24-rescue.js';
+import {localIncident} from './vegas-24-incidents.js';
+import {timingTower} from './vegas-24-tower.js';
 import {pose as ovalPose,oval} from './vegas-24-oval.js';
 import {mix,clamp,HOUR,order,wrap} from './vegas-24-kit.js';
 
@@ -88,6 +90,7 @@ export function createView(canvas) {
     world=group(scene);
     cars=r.cars.map(c=>carModel(world,c,c.id===id));
     track=(r.street?stripCircuit:circuit)(world,r.cars);
+    track.updateTower=timingTower(track.g,r.street,document.getElementById('towerScreen'));
     responder=rescue(world);
     lot=paddock(world,r.cars[id]); pit=crew(world,r.cars[id]);stage=null;
   }
@@ -117,7 +120,7 @@ export function createView(canvas) {
     const follow=state.follow??id;
     const c=r?.cars[follow],me=cars?.[follow],stop=onTrack&&follow===id&&c.pit==='service';
     const pose=r?.street?streetPose:ovalPose,length=r?.street?street.length:oval.length;
-    const incident=onTrack&&r.yellow?r.cars[r.yellow.id]:null;
+    const incident=onTrack?localIncident(r,c):null;
     const wreck=incident&&incident===c;
     const night=r?.street&&onTrack;
     let crashCam;
@@ -160,7 +163,11 @@ export function createView(canvas) {
       else frame(walk.x*.58,6.8,Math.max(9.5,14/camera.aspect),walk.x*.58,1,-1.6,51);
     } else {
       for(const other of r.cars) {
-        const model=cars[other.id],p=pose(other.dist,other.lane);
+        // As the chassis spins, keep its long edge on the road side of
+        // the wall. Simulation distance stays fixed at the point of impact.
+        const recoil=other.spin?Math.abs(Math.sin(other.spin))*1.55:0;
+        const lane=other.lane-Math.sign(other.lane)*recoil;
+        const model=cars[other.id],p=pose(other.dist,lane);
         const gap=Math.abs(wrap(other.dist-c.dist+length/2,length)-length/2);
         model.visible=other===incident||(!other.dnf&&(!other.finish||other===c)&&gap<(high?420:205));
         if(!model.visible) continue;
@@ -176,8 +183,9 @@ export function createView(canvas) {
         }
         model.userData.paint.envMapIntensity=r.endurance&&r.elapsed>230&&r.elapsed<870?.58:1.15;
       }
+      track.updateTower(r,id);
       track.trails?.(r,cars);
-      if(incident)crashCam=responder.animate(r,cars[incident.id]);
+      if(incident)crashCam=responder.animate(r,cars[incident.id],incident);
       const p=pose(c.dist,c.lane);
       if(stop) {
         pit.g.position.set(p.x,p.y+.064,p.z);pit.animate(c.service,c.change);
@@ -189,7 +197,7 @@ export function createView(canvas) {
           52+clamp(c.v/12,0,7),0,0,p.bank*.47);
       }
     }
-    particles(onTrack&&!stop?c:null,me,t,brake);
+    particles(onTrack&&!stop&&!wreck?c:null,me,t,brake&&!c?.mate&&!c?.autoPit);
     const hour=night?23:r?.endurance&&!homeMode?(15+r.elapsed/HOUR)%24:15.65;
     const day=sky(camera,hour);
     fill.intensity=mix(.68,1.46,day);
