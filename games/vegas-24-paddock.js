@@ -148,6 +148,7 @@ export function crew(parent,c) {
   const can=group(g,-1.32,1.29,1.486);
   cyl(can,yellow,0,0,0,.216,.731);box(can,rubber,0,.395,0,.244,.1,.076);
   bar(can,metal,[0,-.29,0],[.353,-.41,0],.049);
+  fuel.visible=can.visible=!c.rocket;
   const rag=box(g,white,0,1.22,2.186,.396,.169,.248);
   const out=person(g,c.color),into=person(g,c.color,yellow);
   const board=group(g,-2.99,0,-2.1);

@@ -3,7 +3,10 @@ import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 import {carModel,group,tex,box,mat,ink,light,sign,panel} from './vegas-24-models.js';
 import {garage,paddock,crew} from './vegas-24-paddock.js';
 import {circuit,skyDome} from './vegas-24-track.js';
-import {pose,oval} from './vegas-24-oval.js';
+import {streetPose,street} from './vegas-24-street.js';
+import {stripCircuit} from './vegas-24-strip.js';
+import {rescue} from './vegas-24-rescue.js';
+import {pose as ovalPose,oval} from './vegas-24-oval.js';
 import {mix,clamp,HOUR,order,wrap} from './vegas-24-kit.js';
 
 function release(root) {
@@ -11,9 +14,11 @@ function release(root) {
   root.removeFromParent();
   root.traverse(o=>{
     if(!o.isMesh&&!o.isPoints) return;
-    if(o.geometry.type!=='BoxGeometry'&&o.geometry.type!=='PlaneGeometry') o.geometry.dispose();
-    o.material.map?.dispose();
-    o.material.dispose();
+    if(o.isInstancedMesh)o.dispose();
+    if(o.isInstancedMesh||o.geometry.type!=='BoxGeometry'&&o.geometry.type!=='PlaneGeometry') o.geometry.dispose();
+    const m=o.userData.original||o.material;
+    m.map?.dispose();m.dispose();
+    if(m!==o.material)o.material.dispose();
   });
 }
 function effects(scene) {
@@ -66,7 +71,7 @@ export function createView(canvas) {
       scene.environment=pmrem.fromEquirectangular(texture).texture;
       texture.dispose();pmrem.dispose();
     });
-  let preview,world,track,lot,cars,pit,stage,high=true;
+  let preview,world,track,lot,cars,pit,stage,responder,high=true;
   function resize(quality=high){
     high=quality;
     renderer.shadowMap.enabled=sun.castShadow=high;
@@ -79,10 +84,11 @@ export function createView(canvas) {
     home.trim.color.set(c.color);
   }
   function build(r,id) {
-    if(world) release(world);
+    if(world){track.dispose?.();release(world);}
     world=group(scene);
     cars=r.cars.map(c=>carModel(world,c,c.id===id));
-    track=circuit(world,r.cars);
+    track=(r.street?stripCircuit:circuit)(world,r.cars);
+    responder=rescue(world);
     lot=paddock(world,r.cars[id]); pit=crew(world,r.cars[id]);stage=null;
   }
   function podium(r) {
@@ -108,7 +114,13 @@ export function createView(canvas) {
     const {phase,race:r,id,walk,brake}=state;
     const homeMode=phase==='garage', intro=phase==='intro', results=phase==='results';
     const onFoot=phase==='walk'||intro, onTrack=!homeMode&&!onFoot&&!results;
-    const c=r?.cars[id],me=cars?.[id],stop=onTrack&&c.pit==='service';
+    const follow=state.follow??id;
+    const c=r?.cars[follow],me=cars?.[follow],stop=onTrack&&follow===id&&c.pit==='service';
+    const pose=r?.street?streetPose:ovalPose,length=r?.street?street.length:oval.length;
+    const incident=onTrack&&r.yellow?r.cars[r.yellow.id]:null;
+    const wreck=incident&&incident===c;
+    const night=r?.street&&onTrack;
+    let crashCam;
     home.g.visible=homeMode;
     if(world) {
       world.visible=!homeMode;
@@ -117,6 +129,7 @@ export function createView(canvas) {
       pit.g.visible=stop;
       if(stage)stage.visible=results;
       for(const car of cars)car.visible=false;
+      responder.animate(r,null);
     }
     if(homeMode) {
       const portrait=innerWidth<710;
@@ -129,10 +142,12 @@ export function createView(canvas) {
       home.cat.userData.tail.rotation.y=Math.sin(t*3)*.69;
       home.cat.userData.head.rotation.y=Math.sin(t*1.31)*.27;
     } else if(results) {
-      if(!stage) podium(r);
+      if(stage&&stage.userData.live!==state.live){release(stage);stage=null;}
+      if(!stage){podium(r);stage.userData.live=state.live;}
       frame(0,6.6,Math.max(14,24/camera.aspect),0,1,0,40,0,-.01);
     } else if(onFoot) {
       me.visible=!walk.away;
+      if(me.userData.helm)me.userData.helm.visible=false;
       lot.animate(intro?state.timer:7,me);
       lot.front.visible=!walk.inside;
       const driver=lot.driver;
@@ -146,41 +161,62 @@ export function createView(canvas) {
     } else {
       for(const other of r.cars) {
         const model=cars[other.id],p=pose(other.dist,other.lane);
-        const gap=Math.abs(wrap(other.dist-c.dist+oval.length/2,oval.length)-oval.length/2);
-        model.visible=(!other.finish||other.id===id) && gap<(high?420:205);
+        const gap=Math.abs(wrap(other.dist-c.dist+length/2,length)-length/2);
+        model.visible=other===incident||(!other.dnf&&(!other.finish||other===c)&&gap<(high?420:205));
         if(!model.visible) continue;
-        const detailed=gap<(high?68:35);
+        const detailed=other===incident||gap<(high?62:30);
+        if(model.userData.helm)model.userData.helm.visible=detailed&&(!other.crash||r.elapsed<other.crash.hit);
         model.userData.shell.visible=detailed;
         model.userData.distant.visible=!detailed;
         model.position.set(p.x,p.y+.029,p.z);
-        model.rotation.set(0,p.yaw-Math.atan2(other.side,Math.max(16,other.v)),p.bank,'YXZ');
+        model.rotation.set(0,p.yaw+(other.spin||0)-Math.atan2(other.side,Math.max(16,other.v)),p.bank,'YXZ');
         for(const tire of model.userData.wheels) {
           tire.rotation.x=-other.dist/.365;
           tire.visible=detailed&&!(other===c&&stop&&tire.position.x>0&&c.service>1&&c.service<6);
         }
         model.userData.paint.envMapIntensity=r.endurance&&r.elapsed>230&&r.elapsed<870?.58:1.15;
       }
+      track.trails?.(r,cars);
+      if(incident)crashCam=responder.animate(r,cars[incident.id]);
       const p=pose(c.dist,c.lane);
       if(stop) {
         pit.g.position.set(p.x,p.y+.064,p.z);pit.animate(c.service,c.change);
         me.position.y+=.066;
         frame(p.x+7.58,3.47,p.z-5.12,p.x,1.14,p.z,47);
       } else {
-        const back=pose(c.dist-8.55,c.lane), ahead=pose(c.dist+14,c.lane-c.side*.19);
-        frame(back.x,back.y+3.21,back.z,ahead.x,ahead.y+.21,ahead.z,
+        const back=pose(c.dist-(night?7.12:8.55),c.lane), ahead=pose(c.dist+(night?11:14),c.lane+c.side*.14);
+        frame(back.x,back.y+(night?2.38:3.21),back.z,ahead.x,ahead.y+(night?.32:.21),ahead.z,
           52+clamp(c.v/12,0,7),0,0,p.bank*.47);
       }
     }
     particles(onTrack&&!stop?c:null,me,t,brake);
-    const hour=r?.endurance&&!homeMode?(15+r.elapsed/HOUR)%24:15.65;
+    const hour=night?23:r?.endurance&&!homeMode?(15+r.elapsed/HOUR)%24:15.65;
     const day=sky(camera,hour);
     fill.intensity=mix(.68,1.46,day);
     sun.intensity=mix(.91,2.46,day);
     sun.color.set(0xbdd9ff).lerp(noon,day);
     sun.position.copy(sun.target.position).add(sunOffset.set(homeMode?-7:-16,27,-14));
     scene.fog.color.set(0x22263f).lerp(haze,day);
-    if(onTrack)track.lights(day);
-    renderer.render(scene,camera);
+    if(onTrack)track.lights(day,r.elapsed);
+    const main=wreck?crashCam:camera;
+    if(crashCam) {
+      crashCam.aspect=wreck?camera.aspect:1.6;
+      crashCam.updateProjectionMatrix();
+    }
+    scene.fog.density=night?.00265:.0013;
+    if(night) {
+      fill.intensity=1.46;sun.intensity=2.26;
+      track.reflect(renderer,scene,main,high);
+    }
+    renderer.render(scene,main);
+    if(crashCam&&!wreck){
+      // A small live incident camera keeps the driver's eyes on the road.
+      const w=Math.min(256,innerWidth*.24),h=w/1.6,y=innerHeight-h-112;
+      renderer.setScissorTest(true);renderer.setScissor(innerWidth-w-15,y,w,h);
+      renderer.setViewport(innerWidth-w-15,y,w,h);
+      renderer.render(scene,crashCam);
+      renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);
+    }
   }
   resize();
   addEventListener('resize',()=>resize());

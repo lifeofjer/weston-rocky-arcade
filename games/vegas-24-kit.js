@@ -1,6 +1,8 @@
 // Fixed-step racing in track coordinates. Distances in metres, time in seconds.
 // A circuit supplies length, road bounds, bend/line samples and pit geometry.
 // No Three.js, DOM or networking required to run a race.
+import {plan,eventsStep,crashStep,impactRisk,slowZone,WATCH_AFTER} from './vegas-24-incidents.js';
+
 export const clamp = (x,a,b) => Math.max(a,Math.min(x,b));
 export const wrap = (x,length) => ((x%length)+length)%length;
 export const mix = (a,b,t) => a+(b-a)*t;
@@ -20,50 +22,56 @@ export function entry(data={}) {
   return {team, color:paints.includes(data.color)?data.color:teams[team][1],
     number:clamp(data.number|0,1,99), gt:!!data.gt};
 }
-export function grid(players, endurance=false, level=1) {
+export function grid(players, endurance=false, level=1, street=false, seed=Math.random()*4294967296>>>0) {
   const cars=[], used=new Set();
   for(let id=0;id<12;id++){
     const human=id<players.length;
     const slot=[6,7,0,1,2,3,4,5,8,9,10,11][id];
     const team=(id+1)%6;
     const kit=entry(human?players[id]:{team,gt:id%2,number:13+id*7});
+    if(street){kit.rocket=true;kit.gt=false;}
     while(used.has(kit.number)) kit.number=kit.number%99+1;
     used.add(kit.number);
     const lane=slot%2?2:-2;
     cars.push({...kit,id,human,dist:-4-8*Math.floor(slot/2)-slot%2*2,lane,
-      v:0,side:0,lap:0,lapStart:0,best:0,finish:0,pass:0,target:lane,draft:0,hit:0,
+      v:0,side:0,heading:0,dnf:0,lap:0,lapStart:0,best:0,finish:0,pass:0,target:lane,draft:0,hit:0,
       fuel:1,tires:1,stint:0,box:false,pit:'',service:0,swaps:0,mate:false,
       stops:0,change:false,takeOver:false});
   }
-  return {cars,endurance,level,elapsed:0,done:false};
+  const race={cars,street,endurance:endurance&&!street,laps:street&&endurance?70:LAPS,
+    level,elapsed:0,done:false,seed};
+  plan(race);
+  return race;
 }
 export function order(race) {
-  return [...race.cars].sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:
-    a.finish?-1:b.finish?1:b.dist-a.dist);
+  return [...race.cars].sort((a,b)=>Number(!!a.dnf)-Number(!!b.dnf)|| (a.finish&&b.finish?a.finish-b.finish:
+    a.finish?-1:b.finish?1:b.dist-a.dist));
 }
 export function clock(seconds) {
   return [Math.floor(seconds/60),Math.floor(seconds%60)].map(v=>String(v).padStart(2,'0')).join(':');
 }
 export function telemetry(race,car) {
   const board=order(race), p=board.indexOf(car);
-  return {board,position:p+1,lap:race.endurance?car.lap+1:Math.min(LAPS,car.lap+1),
+  return {board,position:p+1,lap:race.endurance?car.lap+1:Math.min(race.laps,car.lap+1),
     mph:Math.round(car.v*2.237),time:clock(race.elapsed),hours:race.elapsed/HOUR,
     stint:clock(car.stint), gap:p?(board[p-1].dist-car.dist)/Math.max(1,car.v):0};
 }
 export function boxDue(r,c) {
+  if(r.street)return r.laps===70&&!c.stops&&c.lap>=34+(c.human?0:c.id%5-2);
   return r.endurance && c.stint>=180 && END-r.elapsed>30;
 }
 export function requestBox(r,c) {
-  if(!c.pit && !c.finish) c.box=boxDue(r,c)||!c.box;
+  if(!c.pit && !c.finish && !c.dnf && !(r.street&&c.stops)) c.box=boxDue(r,c)||!c.box;
 }
 
 function traffic(c,cars,length) {
-  let gap=65, lead=null, left=true, right=true, draft=0;
+  let gap=65, lead=null, pursuer=null, left=true, right=true, draft=0;
   for(const o of cars){
-    if(c===o||o.finish||o.pit) continue;
+    if(c===o||o.finish||o.pit||o.dnf) continue;
     const ahead=wrap(o.dist-c.dist+length/2,length)-length/2;
     if(ahead < -9 || ahead>65) continue;
     const delta=o.lane-c.lane;
+    if(ahead<-5&&Math.abs(delta)<3&&o.v>c.v)pursuer=o;
     if(ahead<15) {
       if(delta<-.4 && delta>-5) left=false;
       if(delta>.4 && delta<5) right=false;
@@ -72,18 +80,24 @@ function traffic(c,cars,length) {
     if(ahead>4 && ahead<45) draft=Math.max(draft,(1-ahead/45)*clamp(1-Math.abs(delta)/2.6,0,1));
   }
   c.draft=draft;
-  return {gap,lead,left,right};
+  return {gap,lead,pursuer,left,right};
 }
 
 function drive(r,c,input,track,dt) {
   const ai=!c.human||c.mate;
-  const {gap,lead,left,right}=traffic(c,r.cars,track.length);
+  const {gap,lead,pursuer,left,right}=traffic(c,r.cars,track.length);
   const bend=track.bend(c.dist), line=track.line(c.dist);
   const grip=.64+.36*c.tires;
   const skill=ai?[.886,.985,1.03][r.level]+.014*Math.sin(c.id*17+c.lap*.9):1;
   // Cars gain speed in clean banking, lose it in the marbles or on worn tires.
   let top=(c.gt?83:85) - bend*((c.gt?5:9)+Math.abs(c.lane-line)*.74+(1-grip)*21);
   top=top*skill*(.91+.09*grip)+c.draft*6.2;
+  if(r.street) {
+    const pace=track.at(c.dist).speed;
+    top=pace*(ai?skill:1.015)*(.986+.014*c.tires)+c.draft*4;
+    if(!ai&&c.hit&&Math.abs(c.lane)>8)top=Math.min(top,46);
+    if(bend)top-=Math.abs(c.lane-line)*.42;
+  }
   // Reserve power saves the last part of a tank. A tow also saves fuel.
   if(r.endurance) top*=mix(.75,1,smooth(.02,.18,c.fuel));
   if(c.fuel<=0) top=22;
@@ -91,8 +105,14 @@ function drive(r,c,input,track,dt) {
   if(ai) {
     c.pass=Math.max(0,c.pass-dt);
     if(!c.pass) {
-      const preferred=track.line(c.dist+45)+2.1*Math.sin(c.id*8+c.lap);
+      const look=r.street?21:45;
+      const preferred=track.line(c.dist+look)+2.1*Math.sin(c.id*8+c.lap);
       c.target=preferred;
+      // Cover the inside once before a corner, never swerve alongside.
+      if(r.street&&pursuer&&!lead&&track.at(c.dist).turn&&r.level) {
+        c.target=track.at(c.dist).turn*3.8;
+        c.pass=.42;
+      }
       if(lead && gap<13+clamp(c.v-lead.v,0,14) && c.v>lead.v-1.2) {
         const low=left && lead.lane>track.low+3.1, high=right && lead.lane<track.high-3.1;
         if(low||high) {
@@ -105,24 +125,46 @@ function drive(r,c,input,track,dt) {
     if((steer<0&&!left)||(steer>0&&!right)) steer=0;
     if(lead&&gap<7.6) top=Math.min(top,Math.max(0,lead.v+(gap-6)*3));
   }
+  if(slowZone(r,c,track.length))top=Math.min(top,36);
   const want=(ai||input?.gas)?top:0;
   const brake=!ai&&input?.brake;
-  const acc=(c.gt?14.8:13.8)*(1-.68*clamp(c.v/86,0,1))*skill;
-  c.v=Math.max(0,c.v+(brake?-24*dt:clamp(want-c.v,-dt*(want?12:5),dt*acc)));
-  // Steering assist follows the tangent. Player controls the racing groove.
-  const drift=ai?0:bend*c.v*c.v*.000059/grip - Math.max(0,c.lane-4)*.61*clamp(c.v/30,0,1);
-  c.side=mix(c.side,steer*8*grip*clamp(c.v/14,0,1)+drift,dt*6);
+  const acc=r.street?49*(1-.59*clamp(c.v/114,0,1))*skill:
+    (c.gt?14.8:13.8)*(1-.68*clamp(c.v/86,0,1))*skill;
+  const decel=want?(r.street||r.yellow?61:12):r.street?13:5;
+  c.v=Math.max(0,c.v+(brake?-(r.street?69:24)*dt:clamp(want-c.v,-dt*decel,dt*acc)));
+  if(r.street) {
+    // Integrate heading relative to the road. Without wheel input the car
+    // runs wide. Correct steering blends in a small amount of turn assist.
+    const yaw=track.at(c.dist).k*c.v*track.progress(c.dist,c.lane);
+    if(ai) {
+      c.heading=mix(c.heading,steer*.155,dt*9);
+    } else {
+      const matching=steer*yaw<0;
+      const help=clamp(steer*c.lane/6,0,1);
+      const lock=matching?Math.abs(yaw)*[1.04,1,.97][r.level]+.24-.35*help:.85-.32*help;
+      const rate=yaw+steer*lock*(.93+.07*grip)*clamp(c.v/18,0,1);
+      c.heading=clamp(c.heading+dt*(rate-c.heading*[6.4,5.6,5][r.level]),-.46,.46);
+    }
+    c.side=Math.sin(c.heading)*c.v;
+    if(r.laps===70)c.tires=Math.max(0,c.tires-c.v*dt/track.length/47);
+  } else {
+    // The banked oval retains tangent assist and its original racing groove.
+    const drift=ai?0:bend*c.v*c.v*.000059/grip - Math.max(0,c.lane-4)*.61*clamp(c.v/30,0,1);
+    c.side=mix(c.side,steer*8*grip*clamp(c.v/14,0,1)+drift,dt*6);
+  }
   c.lane+=c.side*dt;
   if(c.lane<track.low||c.lane>track.high) {
     c.lane=clamp(c.lane,track.low,track.high);
-    c.side=0;
+    impactRisk(r,c,track,Math.abs(c.side)*c.v/(r.street?755:495));
+    if(r.street&&!c.hit)c.v*=.78;
+    c.side=c.heading=0;
     if(c.v>20) { c.hit=.24; c.v*=1-.32*dt; }
   }
   if(r.endurance) {
     c.fuel=Math.max(0,c.fuel-dt*(.32+.68*c.v/80)*(1-.17*c.draft)/216);
     c.tires=Math.max(0,c.tires-dt*(.48+bend*.66+Math.abs(c.side)*.07)*c.v/80/246);
   }
-  return c.v*dt*track.progress(c.dist,c.lane);
+  return c.v*Math.cos(c.heading)*dt*track.progress(c.dist,c.lane);
 }
 
 function pitStep(c,track,dt) {
@@ -142,10 +184,10 @@ function pitStep(c,track,dt) {
     }
     return 0;
   }
-  c.side=0;
+  c.side=c.heading=0;
   const approach=c.pit==='in';
   const target=approach?Math.min(p.limit,Math.sqrt(24*Math.max(0,box-x))):p.limit;
-  c.v=clamp(target,c.v-dt*32,c.v+dt*12);
+  c.v=clamp(target,c.v-dt*(c.rocket?56:32),c.v+dt*12);
   const lane=mix(p.lane,p.stall,smooth(26,4,Math.abs(x-box)));
   c.lane=mix(c.pitFrom,lane,smooth(c.entryAt,p.start,x));
   if(approach&&x+c.v*dt>=box-.05) {
@@ -159,17 +201,22 @@ function pitStep(c,track,dt) {
   return c.v*dt;
 }
 
-function contacts(cars,track) {
+function contacts(r,track) {
+  const cars=r.cars;
   for(let i=0;i<cars.length;i++) {
     const a=cars[i];
-    if(a.pit||a.finish) continue;
+    if(a.pit||a.finish||a.dnf) continue;
     for(let j=i+1;j<cars.length;j++){
       const b=cars[j];
-      if(b.pit||b.finish) continue;
+      if(b.pit||b.finish||b.dnf||a.dnf) continue;
       const dz=wrap(b.dist-a.dist+track.length/2,track.length)-track.length/2;
       const dx=b.lane-a.lane;
       if(Math.abs(dz)>=4.85||Math.abs(dx)>=2.12) continue;
       const front=dz>0?b:a, back=front===a?b:a;
+      const closing=Math.max(0,back.v-front.v);
+      const sideHit=Math.max(0,(a.side-b.side)*Math.sign(dx));
+      impactRisk(r,back,track,Math.max(closing/31,sideHit/25));
+      if(back.dnf)continue;
       if(Math.abs(dz)>3.6 && Math.abs(dx)<1.6) {
         back.dist-=4.85-Math.abs(dz);
         if(back.v>front.v) {
@@ -190,9 +237,12 @@ function contacts(cars,track) {
 export function step(r,inputs,track,dt=STEP) {
   if(r.done) return;
   r.elapsed+=dt;
+  const progress=r.endurance?r.elapsed/END:r.cars.reduce((d,c)=>Math.max(d,c.dist),0)/(track.length*r.laps);
+  eventsStep(r,track,progress,inputs,dt);
   const p=track.pit;
   for(const c of r.cars) {
     if(c.finish) continue;
+    if(c.dnf){crashStep(r,c);continue;}
     c.hit=Math.max(0,c.hit-dt);
     c.stint+=dt;
     if(boxDue(r,c) && !c.pit) c.box=true;
@@ -205,19 +255,38 @@ export function step(r,inputs,track,dt=STEP) {
     }
     c.dist+=c.pit?pitStep(c,track,dt):drive(r,c,inputs[c.id],track,dt);
   }
-  contacts(r.cars,track);
+  contacts(r,track);
+  if(r.yellow){
+    // Reserve a shoulder for the waving driver. Taper the lane gradually
+    // on approach, including when the incident straddles the finish line.
+    const car=r.cars[r.yellow.id],wall=car.crash.wall,side=Math.sign(wall);
+    for(const c of r.cars){
+      if(c.dnf||c.pit||c.finish)continue;
+      const gap=Math.abs(wrap(car.dist-c.dist+track.length/2,track.length)-track.length/2);
+      const limit=Math.abs(wall)-4.7*smooth(68,10,gap);
+      if(c.lane*side>limit){
+        c.lane=limit*side;c.side=c.heading=0;
+      }
+    }
+  }
   for(const c of r.cars) {
-    if(c.finish) continue;
+    if(c.finish||c.dnf) continue;
     if(c.dist>=track.length*(c.lap+1)) {
       const at=r.elapsed-(c.dist-track.length*(c.lap+1))/Math.max(1,c.v);
       const time=at-c.lapStart;
       c.best=c.best?Math.min(c.best,time):time;
       c.lapStart=at;
       c.lap++;
-      if(!r.endurance&&c.lap===LAPS) c.finish=at;
+      if(!r.endurance&&c.lap===r.laps) c.finish=at;
     }
   }
-  if(r.endurance && r.elapsed>=END-1e-8) {
-    r.elapsed=END; r.done=true;
-  } else if(!r.endurance) r.done=r.cars.every(c=>!c.human||c.finish);
+  if(r.endurance){
+    r.done=r.elapsed>=END-1e-8;
+  } else {
+    const drivers=r.cars.filter(c=>c.human&&!c.dnf);
+    r.done=drivers.length?drivers.every(c=>c.finish):r.cars.every(c=>c.dnf||c.finish);
+  }
+  // Let the driver climb out and wave even on a last-corner retirement.
+  if(r.done&&r.yellow&&r.elapsed<r.cars[r.yellow.id].crash.hit+WATCH_AFTER)r.done=false;
+  if(r.done&&r.endurance)r.elapsed=END;
 }

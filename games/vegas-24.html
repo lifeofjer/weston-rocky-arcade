@@ -8,7 +8,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <link rel="canonical" href="https://westonandrockysarcade.com/games/vegas-24.html">
 <meta name="theme-color" content="#101525">
-<meta name="description" content="Race a stock car or GT coupe on a huge banked oval. Five laps or 24 minutes with your pit crew and teammate. Rated 6+.">
+<meta name="description" content="Race the Stock Car Oval or drive Rocket Racers on the neon Vegas Street Circuit. Rated 6+.">
 <meta property="og:site_name" content="Weston &amp; Rocky’s Arcade">
 <meta property="og:title" content="Vegas 24 · Weston &amp; Rocky’s Arcade">
 <meta property="og:description" content="Join the room and play together! Race through the night with a team of your own. Rated 6+.">
@@ -26,11 +26,15 @@
   <div id="brand">
     <a href="/">‹ &nbsp; ARCADE</a>
     <h1><i></i>VEGAS<span>24</span></h1>
-    <div class="label">LAS VEGAS &nbsp; / &nbsp; BANKED OVAL</div>
+    <div class="label" id="trackTitle">STOCK CAR OVAL</div>
   </div>
   <div id="plate"><strong id="plateNo"></strong><div><b id="plateTeam"></b><div class="label" id="plateClass"></div></div></div>
   <section id="setup">
     <div class="between"><h2>Garage</h2><button class="quality" id="quality"></button></div>
+    <div class="row" role="group" aria-label="Track" id="tracks">
+      <button aria-pressed="true">Stock Car Oval</button>
+      <button aria-pressed="false">Vegas Street Circuit</button>
+    </div>
     <div class="row">
       <label>Team<select id="team"></select></label>
       <label id="numLabel">Number<input id="number" type="number" inputmode="numeric" min="1" max="99" value="11"></label>
@@ -39,6 +43,7 @@
     <div class="row" id="classes">
       <button aria-pressed="true">Stock Car</button><button aria-pressed="false">GT Coupe</button>
     </div>
+    <div id="rocketTip" hidden><b>Rocket Racers</b> · Steer through turns. Brake when your tires shake!</div>
     <label>Race</label>
     <div class="row" id="modes">
       <button aria-pressed="true">Quick Race<small>5 laps</small></button>
@@ -69,9 +74,12 @@
   <div id="location"></div>
   <div id="message" role="status"></div>
   <div id="callout"></div>
+  <div id="flag" role="status"></div>
+  <div id="turn" hidden></div>
   <div id="actions">
     <button id="action" class="gold"></button><button id="goVan">Driver Van</button>
     <button id="box">Pit stop</button><button id="watch">Watch car</button>
+    <button id="skipRace" class="gold">Skip to results</button>
     <button id="skip">Skip stint</button><button id="pitChoice">Watch teammate</button><button id="drive">I’ll drive next</button>
   </div>
   <div id="keys"></div>
@@ -104,8 +112,9 @@
 </div></section>
 <section id="results" hidden>
   <div id="confetti"></div>
-  <h2>Good race!</h2>
+  <h2 id="resultTitle">Good race!</h2>
   <div id="finish"></div><p id="record"></p>
+  <div id="classification"></div>
   <button class="gold" id="again">Race again</button>
 </section>
 <script type="module" src="./vegas-24.js"></script>
