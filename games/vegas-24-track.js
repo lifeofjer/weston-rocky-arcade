@@ -45,17 +45,17 @@ const fabric=tex(1024,256,(c,w,h)=>{
     if((x+y)%2===0)c.fillRect(864+x*37-y*6,y*37,37,37);
   }
 });
-const checker=tex(128,128,c=>{
+export const checker=tex(128,128,c=>{
   for(let i=0;i<8;i++) for(let j=0;j<8;j++){
     c.fillStyle=(i+j)%2?'#161821':'#fcfcff'; c.fillRect(i*16,j*16,16,16);
   }
 });
-function ribbon(g,m,a,b,repeat=1,y0=0,y1=y0,from=0,to=oval.length) {
+export function ribbon(g,m,a,b,repeat=1,y0=0,y1=y0,from=0,to=oval.length,point=pose) {
   const pos=[],uv=[],indices=[],n=Math.ceil((to-from)/3.2);
   for(let i=0;i<=n;i++) {
     const s=mix(from,to,i/n);
     for(const side of [0,1]) {
-      const p=pose(s,side?b:a);
+      const p=point(s,side?b:a);
       pos.push(p.x,p.y+(side?y1:y0),p.z); uv.push(side,i/n*repeat);
     }
     if(i){const k=i*2;indices.push(k-2,k-1,k,k-1,k+1,k);}

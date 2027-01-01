@@ -118,7 +118,9 @@ export function carModel(parent,c,detail=true) {
   const g=group(parent), shell=group(g), gt=c.gt;
   const paint=mkPaint(T,c.color,.82);
   paint.metalness=.42;paint.roughness=.295;paint.clearcoat=.65;
-  const logo=decals(c), banner=sign(teams[c.team][0].toUpperCase(),'#121520','#ffffff',512,72);
+  const logo=decals(c);
+  if(c.rocket)return rocket(g,shell,paint,c,logo);
+  const banner=sign(teams[c.team][0].toUpperCase(),'#121520','#ffffff',512,72);
   const roof=gt?1.24:1.39, ax=gt?1.48:1.53;
   const wheels=[];
   // Loft the flared quarters around four wheel openings with a rolled hood edge.
@@ -221,9 +223,81 @@ export function person(parent,color,helmet=white) {
     limbs.push(leg,arm);
   }
   bake(torso);shadow(g,0,0,1.32,.825);
+  g.userData.wave=t=>{limbs[3].rotation.z=2.59+.44*Math.sin(10*t);};
   g.userData.move=(t,stride=1)=>{
     const a=Math.sin(t*11)*.59*stride;
     limbs.forEach((o,i)=>o.rotation.x=(i===0||i===3)?a:-a);
   };
+  return g;
+}
+
+// A single-seat chassis with swept wishbones, venturi tunnels and two
+// independently cambered wing stacks. Keep moving wheels out of the bake.
+function rocket(g,shell,paint,c,logo) {
+  const wheels=[],helm=group(g);
+  const ring=(z,w,lo,hi)=>[
+    [-w*.88,lo,z],[-w,lo+.08,z],[-w,hi-.08,z],[-w*.67,hi,z],[0,hi+.017,z],
+    [w*.67,hi,z],[w,hi-.08,z],[w,lo+.08,z],[w*.88,lo,z]
+  ];
+  strip(shell,paint,[
+    ring(-2.58,.12,.17,.34),ring(-2.42,.131,.17,.397),ring(-1.74,.166,.22,.49),
+    ring(-.78,.32,.15,.675),ring(-.38,.361,.14,.689),ring(.47,.393,.14,.704),
+    ring(.86,.352,.14,.963),ring(1.23,.279,.14,.821),ring(1.89,.181,.156,.548)
+  ]);
+  box(shell,paint,0,.27,-2.57,.23,.17,.022);
+  box(shell,rubber,0,.13,.37,1.62,.065,2.75);
+  box(shell,rubber,0,.166,1.75,1.13,.14,.82).rotation.x=-.14;
+  for(let i=-3;i<=3;i++)box(shell,rubber,i*.144,.208,2.023,.017,.18,.43);
+  const visor=mesh(helm,new T.SphereGeometry(.203,24,15),white,0,.793,.057);
+  visor.scale.y=1.06;
+  mesh(helm,new T.SphereGeometry(.202,22,10),glass,0,.816,.027).scale.y=.51;
+  mesh(shell,new T.SphereGeometry(.34,24,12),rubber,0,.683,.016).scale.set(1,.24,1.46);
+  box(shell,paint,0,1.01,.666,.269,.265,.289);
+  box(shell,rubber,0,1.021,.515,.189,.145,.016);
+  box(shell,yellow,0,1.17,.672,.322,.048,.081);
+  bar(shell,rubber,[0,.675,-.532],[0,1.031,-.347],.036);
+  const wingSign=sign('#'+c.number+'   ROCKET','#13182e','#ffffff',512,96);
+  for(const s of [-1,1]){
+    const pod=mesh(shell,new T.SphereGeometry(1,22,12),paint,s*.499,.38,.286);
+    pod.scale.set(.305,.251,.928);pod.rotation.y=-s*.112;
+    box(shell,rubber,s*.58,.423,-.419,.354,.158,.07).rotation.y=-s*.1;
+    bar(shell,yellow,[s*.795,.455,-.308],[s*.742,.51,.582],.028);
+    bar(shell,paint,[s*.288,.577,-.334],[s*.603,.762,-.41],.029);
+    box(shell,paint,s*.607,.768,-.414,.166,.08,.101);
+    for(let i=0;i<10;i++){
+      const hoop=j=>[s*.338*Math.sin(j*.209),1.034-.18*(j/10)**3,.165-.52*Math.cos(j*.209)];
+      bar(shell,rubber,hoop(i),hoop(i+1),.038);
+    }
+    for(const a of [-1,1]){
+      const tire=wheel(g,s*.907,.367,a*1.584,s);
+      tire.scale.x=a>0?1.42:1.21;
+      wheels.push(tire);
+      for(const y of [.265,.475])for(const off of [-.318,.318])
+        bar(shell,rubber,[s*.145,y,a*1.584+off],[s*.857,.36,a*1.584],.031);
+      bar(shell,metal,[s*.205,.561,a*1.56],[s*.844,.245,a*1.58],.018);
+    }
+    box(shell,paint,s*1.028,.223,-2.295,.041,.256,.58);
+    box(shell,rubber,s*.19,.646,1.936,.042,.728,.15).rotation.x=.15;
+    box(shell,paint,s*.886,.928,2.007,.045,.44,.54);
+    panel(shell,logo,s*.911,.941,2.007,.467,.278,s*Math.PI/2);
+    box(shell,red,s*.884,.966,2.281,.043,.265,.024);
+  }
+  for(let j=0;j<3;j++){
+    box(shell,j===1?rubber:paint,0,.134+j*.071,-2.47+j*.15,2.04,.053,.211).rotation.x=-.17;
+    box(shell,j===1?rubber:paint,0,.846+j*.109,1.879+j*.129,1.75,.064,.229).rotation.x=-.26;
+  }
+  panel(shell,wingSign,0,.979,2.265,1.69,.272,0,-.15);
+  panel(shell,logo,0,.56,-1.58,.351,.49,0,-1.43).rotation.z=Math.PI;
+  box(shell,red,0,.393,2.145,.163,.162,.058);
+  const distant=group(g);
+  box(distant,paint,0,.46,0,1.22,.49,4.35);
+  box(distant,paint,0,1,2,1.81,.21,.46);
+  for(const s of [-1,1]) for(const a of [-1,1])
+    box(distant,rubber,.9*s,.37,1.58*a,.42,.718,.74);
+  box(distant,red,0,.414,2.203,.224,.183,.043);
+  bake(shell);bake(distant);distant.visible=false;
+  distant.traverse(o=>o.castShadow=false);
+  shadow(g,0,0,3.45,6.6);
+  g.userData={wheels,paint,shell,distant,helm};
   return g;
 }

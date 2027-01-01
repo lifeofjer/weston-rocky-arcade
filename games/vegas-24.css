@@ -135,3 +135,35 @@ body.touch.play .age6-hud{bottom:auto;top:42%;left:7px;transform:scale(.76);tran
 .touch #actions.racing{bottom:124px;left:32px}
 #callout.van{top:11%}
 @media(max-width:709px){#actions.racing,.touch #actions.racing{left:12px;bottom:120px}}
+
+#setup{gap:clamp(8px,1.42vh,18px)}
+#tracks button{font-size:15px;line-height:1.13;min-height:53px}
+#rocketTip{padding:6px 10px;border-left:3px solid var(--aqua);line-height:1.35;font-size:14px;background:#1d3046}
+#rocketTip b{color:var(--aqua)}
+#turn,#flag{position:absolute;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;
+  background:#10192bed;border-radius:7px;padding:8px 16px;font-size:16px;max-width:84vw}
+#turn{top:3%;color:var(--aqua);font-size:clamp(16px,2vw,29px);font-weight:1000;font-style:italic}
+#flag{top:9%;background:var(--gold);color:#15131e;font-weight:900}
+#flag:empty{display:none}
+#message.incident{font-size:clamp(20px,3vw,48px);width:max-content;max-width:90%;text-transform:none;color:var(--gold)}
+#callout.safe{top:30%;font-size:clamp(15px,2vw,24px)}
+#classification{display:grid;position:absolute;bottom:21%;left:50%;transform:translateX(-50%);width:min(94%,810px);
+  grid-template-columns:repeat(4,1fr);gap:3px;font-size:14px}
+#classification span{background:#0b1425eb;padding:6px 4px;border-radius:4px}
+#classification .mine{color:var(--gold)}
+#results h2{font-size:clamp(29px,6vw,82px)}
+#results #record{margin:6px auto}
+#wear.tiresOnly span:first-child,#wear.tiresOnly #fuel{display:none}
+@media(max-width:900px){
+  #turn{top:13%}#flag{top:12%}
+  #classification{grid-template-columns:repeat(3,1fr);font-size:12px}
+}
+@media(max-height:670px){
+  #classification{font-size:11px}#classification span{padding:3px}
+  #results{padding-top:3vh}#again{bottom:3%;padding:8px 16px}
+  #callout.safe{top:43%}
+}
+@media(max-width:520px){
+  #classification{grid-template-columns:repeat(2,1fr)}
+  #turn{top:12%}#flag{font-size:12px}
+}
