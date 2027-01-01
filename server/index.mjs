@@ -73,9 +73,10 @@ let nextId = 1;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const WORDS = ['WEST','ROCK','CATS','LION','ZOOM','VROOM','TESL','LAMB','FERR','CHOO','DASH','RACE','PURR','MEOW','DINO','BEAR','WOLF','FROG','DUCK','STAR'];
 
-function makeCode(){
-  for(let i=0;i<WORDS.length;i++){
-    const w = WORDS[(Math.random()*WORDS.length)|0];
+function makeCode(game){
+  const words=game==='vegas-24'?['LAPS','RACE','PITS','TIRE','VANS','ZOOM','DASH','CATS','STAR','FLAG']:WORDS;
+  for(let i=0;i<words.length;i++){
+    const w = words[(Math.random()*words.length)|0];
     if(!rooms.has(w)) return w;
   }
   for(let n=0;n<80;n++){
@@ -129,6 +130,10 @@ function joinRoom(client, code, game){
   if(!room){ sendJSON(client.ws, { t:'error', message:'That room code is not open. Ask for a new one!' }); return; }
   if(room.game && game && room.game !== game){ sendJSON(client.ws, { t:'error', message:'That room is for a different game.' }); return; }
   if(client.room === room){ sendJSON(client.ws, { t:'joined', code: room.code, id: client.id, peers: roomPeers(room) }); return; }
+  if(room.game==='vegas-24' && room.clients.size>=2){
+    sendJSON(client.ws, { t:'error', message:'Both race seats are taken. Create another room!' }); return;
+  }
+  if(room.game==='vegas-24' && !room.clients.size) room.hostId=client.id;
   leaveRoom(client);
   if(room.idle){ clearTimeout(room.idle); room.idle = null; }
   client.room = room; client.game = game || room.game;
@@ -141,7 +146,7 @@ function joinRoom(client, code, game){
 
 function createRoom(client, game){
   leaveRoom(client);
-  const code = makeCode();
+  const code = makeCode(game);
   const room = { code, game: game || 'arcade', clients: new Map(), chat: [], idle: null, hostId: client.id };
   rooms.set(code, room);
   client.room = room; client.game = room.game;
