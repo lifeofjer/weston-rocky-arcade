@@ -154,7 +154,9 @@ export function carModel(parent,c,detail=true) {
     bar(shell,rubber,[.94*s,.844-(gt?.05:0),front],[.94*s,.92-(gt?.05:0),rear],.024);
     box(shell,rubber,s*1.009,.128,0,.115,.095,2.21);
     box(shell,yellow,s*1.068,.166,0,.014,.024,2.12);
-    panel(shell,logo,s*1.028,.494,0,1.99,.59,s*Math.PI/2);
+    // Subdivide the door number so it follows a crease at either end.
+    const door=mesh(shell,new T.PlaneGeometry(1.99,.59,18,3),logo,s*1.032,.494,0);
+    door.rotation.y=s*Math.PI/2;
     box(shell,paint,1.052*s,.953-(gt?.073:0),-.68,.21,.096,.14).rotation.z=.16*s;
     bar(shell,rubber,[s*.892,.887-(gt?.07:0),-.64],[1.07*s,.94-(gt?.07:0),-.68]);
     for(const a of [-1,1]) {
@@ -181,19 +183,21 @@ export function carModel(parent,c,detail=true) {
       for(let i=0;i<4;i++) box(shell,rubber,.498*s,.858-(gt?.095:0)-i*.005,-1.26-i*.108,.285,.026,.045);
     }
   }
-  box(shell,rubber,0,.111,-2.19,1.96,.055,.56);
   box(shell,rubber,0,.325,-2.405,1.033,.253,.033);
   for(let j=0;j<4;j++) box(shell,metal,0,.223+j*.057,-2.426,.967,.009,.008);
   box(shell,rubber,0,.139,2.18,1.96,.099,.556);
   for(let i=-3;i<=3;i++) box(shell,rubber,i*.158,.197,2.346,.029,.162,.253);
-  box(shell,gt?rubber:paint,0,gt?1.258:1.104,2.207,2.124,.067,gt?.392:.245).rotation.x=-.11;
   panel(shell,banner,0,roof-.083,-.44,1.52,.142,Math.PI,-.93);
   panel(shell,logo,0,.615,2.419,.699,.284);
   panel(shell,logo,0,roof+.052,.187,1.32,.611,0,-Math.PI/2);
   const stripe=sign(String(c.number),'#131827','#ffffff',256,192);
   panel(shell,stripe,0,.899-(gt?.095:0),-1.53,.62,.611,0,-1.536).rotation.z=Math.PI;
   bake(shell);
-  shadow(g,0,0,3.56,6.82);
+  // Leave the splitter and spoiler separate so the actual part can break free.
+  const frontLip=box(shell,rubber,0,.111,-2.19,1.96,.055,.56);
+  const spoiler=box(shell,gt?rubber:paint,0,gt?1.258:1.104,2.207,2.124,.067,gt?.392:.245);
+  spoiler.rotation.x=-.11;
+  const shade=shadow(g,0,0,3.56,6.82);
   // Far cars are a small silhouette with two tail lights. No moving wheels,
   // fine decals or clearcoat shader until they are close to the player.
   const distant=group(g);
@@ -202,7 +206,7 @@ export function carModel(parent,c,detail=true) {
   for(const s of [-1,1])box(distant,red,.61*s,.67,2.384,.57,.135,.035);
   bake(distant); distant.visible=false;
   distant.traverse(o=>o.castShadow=false);
-  g.userData={wheels,paint,shell,distant};
+  g.userData={wheels,paint,shell,distant,shade,frontLip,spoiler};
   return g;
 }
 
@@ -222,7 +226,7 @@ export function person(parent,color,helmet=white) {
     box(arm,rubber,0,-.546,0,.174,.172,.225);
     limbs.push(leg,arm);
   }
-  bake(torso);shadow(g,0,0,1.32,.825);
+  bake(torso);g.userData.shade=shadow(g,0,0,1.32,.825);
   g.userData.wave=t=>{limbs[3].rotation.z=2.59+.44*Math.sin(10*t);};
   g.userData.move=(t,stride=1)=>{
     const a=Math.sin(t*11)*.59*stride;
@@ -277,12 +281,13 @@ function rocket(g,shell,paint,c,logo) {
       bar(shell,metal,[s*.205,.561,a*1.56],[s*.844,.245,a*1.58],.018);
     }
     box(shell,paint,s*1.028,.223,-2.295,.041,.256,.58);
+    box(shell,light,s*1.028,.26,-2.59,.042,.128,.018);
     box(shell,rubber,s*.19,.646,1.936,.042,.728,.15).rotation.x=.15;
     box(shell,paint,s*.886,.928,2.007,.045,.44,.54);
     panel(shell,logo,s*.911,.941,2.007,.467,.278,s*Math.PI/2);
     box(shell,red,s*.884,.966,2.281,.043,.265,.024);
   }
-  for(let j=0;j<3;j++){
+  for(let j=1;j<3;j++){
     box(shell,j===1?rubber:paint,0,.134+j*.071,-2.47+j*.15,2.04,.053,.211).rotation.x=-.17;
     box(shell,j===1?rubber:paint,0,.846+j*.109,1.879+j*.129,1.75,.064,.229).rotation.x=-.26;
   }
@@ -297,7 +302,10 @@ function rocket(g,shell,paint,c,logo) {
   box(distant,red,0,.414,2.203,.224,.183,.043);
   bake(shell);bake(distant);distant.visible=false;
   distant.traverse(o=>o.castShadow=false);
-  shadow(g,0,0,3.45,6.6);
-  g.userData={wheels,paint,shell,distant,helm};
+  const frontLip=box(shell,paint,0,.134,-2.47,2.04,.053,.211);
+  const spoiler=box(shell,paint,0,.846,1.879,1.75,.064,.229);
+  frontLip.rotation.x=-.17;spoiler.rotation.x=-.26;
+  const shade=shadow(g,0,0,3.45,6.6);
+  g.userData={wheels,paint,shell,distant,shade,frontLip,spoiler,helm};
   return g;
 }

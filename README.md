@@ -21,9 +21,10 @@ Open [the garage](games/vegas-24.html), pick a track and choose Easy, Normal or 
 - Tap **Go to grid** for a direct start, or walk with arrows, WASD or the touch stick. Use the action buttons or E to get in. Hold up, W or Gas to race. Brake with down, S, Space or the brake pedal.
 - Both tracks reach 200 mph. Pit entry is automatic once queued. There is no pit speed limit and the car brakes for its own stall.
 - Keep off the yellow and black stripes! Touching the barrier at 25 mph or faster ends your race. Slower grazes just scrape. Ease off or brake when you see **tire vibration!** Slow down under the yellow flag. Every driver gets out safely. After a DNF you can watch the leader or skip to results.
+- Light car-to-car bumps are OK. A hard rear hit or sideswipe can spin a computer car into the wall and end its race. You can keep driving. Watch the little crash camera for the waving driver, bent panels and flying parts. Sometimes an empty car tumbles over the fence while its driver floats down by parachute.
 - To race a friend, create a room and share the code. Both drivers go to the grid. The host chooses the race and runs the clock, ten AI cars and both player cars. A retired driver can see results while their friend keeps racing.
 
-Run `npm run test:vegas24` with Chrome or Chromium installed. Set `CHROME` for a custom executable, `VEGAS_SHOTS` for oval screenshots, `STREET_SHOTS` for street screenshots, `TUNE_SHOTS` for the tuning screenshots, `VEGAS_PERF=1` for moving-camera frame samples and `VEGAS_CARD=1` to refresh the arcade thumbnail.
+Run `npm run test:vegas24` with Chrome or Chromium installed. Set `CHROME` for a custom executable, `VEGAS_SHOTS` for oval screenshots, `STREET_SHOTS` for street screenshots, `TUNE_SHOTS` for the tuning screenshots, `DAMAGE_SHOTS` for collisions, damage and flight, `VEGAS_PERF=1` for moving-camera frame samples and `VEGAS_CARD=1` to refresh the arcade thumbnail.
 
 The shared fixed-step physics, AI, pit stops and HUD data live in `games/vegas-24-kit.js`. The oval and street modules supply geometry and racing lines. The incidents module keeps the random seed, warning, crash and yellow flag in the host's race snapshot.
 

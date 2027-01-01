@@ -82,15 +82,15 @@ preview();
 
 // Engine and start lights are synthesized locally after a gesture.
 let audio,engine,gain,sound=true,lastImpact=null;
-function impactSound(kind) {
+function impactSound(kind,landing=false) {
   if(!audio||!sound)return;
   const boom=kind==='explosion';
-  const length=boom?.72:kind==='puncture'?.18:.34;
+  const length=landing?.4:boom?.72:kind==='puncture'?.18:.34;
   const noise=audio.createBuffer(1,Math.round(audio.sampleRate*length),audio.sampleRate);
   const samples=noise.getChannelData(0);
   for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1)*(1-i/samples.length)**2;
   const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),volume=audio.createGain();
-  source.buffer=noise;filter.frequency.value=boom?380:1200;volume.gain.value=.16;
+  source.buffer=noise;filter.frequency.value=boom?380:1200;volume.gain.value=landing?.09:.16;
   source.connect(filter).connect(volume).connect(audio.destination);source.start();
 }
 function startAudio() {
@@ -559,6 +559,7 @@ function hud() {
   }
   if(victim&&!out&&victim!==c) {
     const a=victim.crash;
+    if(a.impact.by===c.id&&r.elapsed<a.hit+2.5)msg='YOU CRASHED #'+victim.number+'!';
     if(a.kind==='puncture'&&r.elapsed<a.hit+.6)msg='TIRE POPPED! · #'+victim.number;
     hint='#'+victim.number+' · '+(r.elapsed<a.hit?'Watch out!':'Driver is OK!');
   } else if(!out&&race&&r.warning?.id===c.id) {
@@ -594,10 +595,11 @@ function draw(now) {
     const r=state.race;
     if(state.phase==='race'&&r.yellow&&!paused){
       const a=localIncident(r,me()).crash;
-      const pop=a.kind==='puncture'&&r.elapsed<a.hit;
-      const stamp=pop?a.start:a.hit;
+      const sliding=r.elapsed<a.hit,landed=r.elapsed>=a.flight?.land;
+      const stamp=landed?a.flight.land:sliding?a.start:a.hit;
       if(stamp!==lastImpact) {
-        lastImpact=stamp;impactSound(pop?'puncture':a.kind==='explosion'?'explosion':'contact');
+        lastImpact=stamp;
+        impactSound(sliding?a.kind==='puncture'?'puncture':'contact':a.kind==='explosion'?'explosion':'contact',landed);
       }
     }
     gain.gain.setTargetAtTime(motor?.035:0,audio.currentTime,.08);
@@ -632,6 +634,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 if(testing)window.VEGAS={
+  model:view.model,responder:view.responder,
   get friendInput(){return remote.input;}, get state(){return state;}, get stats(){return view.stats();},
   force(kind,id=state.id){
     const r=state.race;incident(r,r.cars[id],kind,course(r));

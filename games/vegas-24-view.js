@@ -6,7 +6,7 @@ import {circuit,skyDome} from './vegas-24-track.js';
 import {streetPose,street} from './vegas-24-street.js';
 import {stripCircuit} from './vegas-24-strip.js';
 import {rescue} from './vegas-24-rescue.js';
-import {localIncident} from './vegas-24-incidents.js';
+import {localIncident,CAUTION_TIME} from './vegas-24-incidents.js';
 import {timingTower} from './vegas-24-tower.js';
 import {pose as ovalPose,oval} from './vegas-24-oval.js';
 import {mix,clamp,HOUR,order,wrap} from './vegas-24-kit.js';
@@ -73,7 +73,7 @@ export function createView(canvas) {
       scene.environment=pmrem.fromEquirectangular(texture).texture;
       texture.dispose();pmrem.dispose();
     });
-  let preview,world,track,lot,cars,pit,stage,responder,high=true;
+  let preview,world,track,lot,cars,pit,stage,responders,high=true;
   function resize(quality=high){
     high=quality;
     renderer.shadowMap.enabled=sun.castShadow=high;
@@ -91,7 +91,7 @@ export function createView(canvas) {
     cars=r.cars.map(c=>carModel(world,c,c.id===id));
     track=(r.street?stripCircuit:circuit)(world,r.cars);
     track.updateTower=timingTower(track.g,r.street,document.getElementById('towerScreen'));
-    responder=rescue(world);
+    responders=[];
     lot=paddock(world,r.cars[id]); pit=crew(world,r.cars[id]);stage=null;
   }
   function podium(r) {
@@ -119,7 +119,7 @@ export function createView(canvas) {
     const onFoot=phase==='walk'||intro, onTrack=!homeMode&&!onFoot&&!results;
     const follow=state.follow??id;
     const c=r?.cars[follow],me=cars?.[follow],stop=onTrack&&follow===id&&c.pit==='service';
-    const pose=r?.street?streetPose:ovalPose,length=r?.street?street.length:oval.length;
+    const pose=r?.street?streetPose:ovalPose,{length,low,high:edge}=r?.street?street:oval;
     const incident=onTrack?localIncident(r,c):null;
     const wreck=incident&&incident===c;
     const night=r?.street&&onTrack;
@@ -132,7 +132,7 @@ export function createView(canvas) {
       pit.g.visible=stop;
       if(stage)stage.visible=results;
       for(const car of cars)car.visible=false;
-      responder.animate(r,null);
+      for(const responder of responders)responder?.animate(r,null);
     }
     if(homeMode) {
       const portrait=innerWidth<710;
@@ -166,26 +166,32 @@ export function createView(canvas) {
         // As the chassis spins, keep its long edge on the road side of
         // the wall. Simulation distance stays fixed at the point of impact.
         const recoil=other.spin?Math.abs(Math.sin(other.spin))*1.55:0;
-        const lane=other.lane-Math.sign(other.lane)*recoil;
+        const lane=recoil?clamp(other.lane,low+recoil,edge-recoil):other.lane;
         const model=cars[other.id],p=pose(other.dist,lane);
         const gap=Math.abs(wrap(other.dist-c.dist+length/2,length)-length/2);
-        model.visible=other===incident||(!other.dnf&&(!other.finish||other===c)&&gap<(high?420:205));
+        const rescuing=other.dnf&&r.elapsed<other.crash.hit+CAUTION_TIME;
+        model.visible=other===incident||rescuing||(!other.dnf&&(!other.finish||other===c)&&gap<(high?420:205));
         if(!model.visible) continue;
-        const detailed=other===incident||gap<(high?62:30);
+        const detailed=other.dnf||gap<(high?62:30);
         if(model.userData.helm)model.userData.helm.visible=detailed&&(!other.crash||r.elapsed<other.crash.hit);
         model.userData.shell.visible=detailed;
         model.userData.distant.visible=!detailed;
         model.position.set(p.x,p.y+.029,p.z);
-        model.rotation.set(0,p.yaw+(other.spin||0)-Math.atan2(other.side,Math.max(16,other.v)),p.bank,'YXZ');
+        model.rotation.set(0,p.yaw,p.bank,'YXZ');
+        model.rotateY((other.spin||0)-Math.atan2(other.side,Math.max(16,other.v)));
         for(const tire of model.userData.wheels) {
           tire.rotation.x=-other.dist/.365;
           tire.visible=detailed&&!(other===c&&stop&&tire.position.x>0&&c.service>1&&c.service<6);
         }
         model.userData.paint.envMapIntensity=r.endurance&&r.elapsed>230&&r.elapsed<870?.58:1.15;
+        if(other.dnf) {
+          const responder=responders[other.id]??=rescue(track.g,other.color);
+          const cam=responder.animate(r,model,other,pose);
+          if(other===incident)crashCam=cam;
+        }
       }
       track.updateTower(r,id);
       track.trails?.(r,cars);
-      if(incident)crashCam=responder.animate(r,cars[incident.id],incident);
       const p=pose(c.dist,c.lane);
       if(stop) {
         pit.g.position.set(p.x,p.y+.064,p.z);pit.animate(c.service,c.change);
@@ -228,5 +234,6 @@ export function createView(canvas) {
   }
   resize();
   addEventListener('resize',()=>resize());
-  return {choose,build,draw,resize,env,stats:()=>renderer.info.render};
+  return {choose,build,draw,resize,env,stats:()=>renderer.info.render,
+    model:id=>cars[id],responder:id=>responders[id]};
 }
