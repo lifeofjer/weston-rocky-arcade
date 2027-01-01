@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Vegas 24 · Weston &amp; Rocky’s Arcade</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="canonical" href="https://westonandrockysarcade.com/games/vegas-24.html">
+<meta name="theme-color" content="#101525">
+<meta name="description" content="Race a stock car or GT coupe on a huge banked oval. Five laps or 24 minutes with your pit crew and teammate. Rated 6+.">
+<meta property="og:site_name" content="Weston &amp; Rocky’s Arcade">
+<meta property="og:title" content="Vegas 24 · Weston &amp; Rocky’s Arcade">
+<meta property="og:description" content="Join the room and play together! Race through the night with a team of your own. Rated 6+.">
+<meta property="og:image" content="https://westonandrockysarcade.com/og/vegas-24.jpg">
+<meta property="og:url" content="https://westonandrockysarcade.com/games/vegas-24.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<script src="/shared/age-rating.js" defer></script>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<link rel="stylesheet" href="vegas-24.css">
+</head>
+<body>
+<canvas id="road"></canvas>
+<main id="garage">
+  <div id="brand">
+    <a href="/">‹ &nbsp; ARCADE</a>
+    <h1><i></i>VEGAS<span>24</span></h1>
+    <div class="label">LAS VEGAS &nbsp; / &nbsp; BANKED OVAL</div>
+  </div>
+  <div id="plate"><strong id="plateNo"></strong><div><b id="plateTeam"></b><div class="label" id="plateClass"></div></div></div>
+  <section id="setup">
+    <div class="between"><h2>Garage</h2><button class="quality" id="quality"></button></div>
+    <div class="row">
+      <label>Team<select id="team"></select></label>
+      <label id="numLabel">Number<input id="number" type="number" inputmode="numeric" min="1" max="99" value="11"></label>
+    </div>
+    <div role="group" aria-label="Paint color" id="colors"></div>
+    <div class="row" id="classes">
+      <button aria-pressed="true">Stock Car</button><button aria-pressed="false">GT Coupe</button>
+    </div>
+    <label>Race</label>
+    <div class="row" id="modes">
+      <button aria-pressed="true">Quick Race<small>5 laps</small></button>
+      <button aria-pressed="false">Vegas 24<small>24 min · Driver swaps</small></button>
+    </div>
+    <label>Difficulty</label>
+    <div class="row" id="levels">
+      <button aria-pressed="false">Easy</button><button aria-pressed="true">Normal</button><button aria-pressed="false">Hard</button>
+    </div>
+    <div class="status" id="roomStatus" role="status"></div>
+    <button id="start" class="gold" disabled>Loading…</button>
+    <button id="together">Play Together</button>
+  </section>
+</main>
+<section id="game" hidden>
+  <div id="winds"></div>
+  <button id="menu" aria-label="Game menu">Ⅱ</button>
+  <div id="hud" hidden>
+    <div id="timing"><div id="pos"></div><div id="laps"></div><div id="time"></div></div>
+    <div id="board"></div>
+    <canvas width="360" height="188" id="radar" aria-label="Track map"></canvas>
+    <div id="dash">
+      <div class="bar"><i id="rev"></i></div>
+      <div class="between"><strong id="speed"></strong><b>MPH</b><b id="gear"></b></div>
+      <div id="wear"><span>FUEL</span><meter id="fuel"></meter><span>TIRES</span><meter id="tires"></meter></div>
+    </div>
+  </div>
+  <div id="location"></div>
+  <div id="message" role="status"></div>
+  <div id="callout"></div>
+  <div id="actions">
+    <button id="action" class="gold"></button><button id="goVan">Driver Van</button>
+    <button id="box">Pit stop</button><button id="watch">Watch car</button>
+    <button id="skip">Skip stint</button><button id="pitChoice">Watch teammate</button><button id="drive">I’ll drive next</button>
+  </div>
+  <div id="keys"></div>
+  <div id="pads" hidden>
+    <div id="stick"><div></div></div>
+    <div id="steer"><button data-key="ArrowLeft" aria-label="Steer left">◀</button><button data-key="ArrowRight" aria-label="Steer right">▶</button></div>
+    <div id="pedals"><button data-key="ArrowDown">Brake</button><button data-key="ArrowUp">Gas</button></div>
+  </div>
+  <div id="stop" hidden>
+    <div class="label" id="pitTitle"></div>
+    <div id="pitClock"></div>
+    <div class="bar"><i id="pitBar"></i></div>
+    <div class="between" id="jobs"><span>Tires</span><span>Fuel</span><span>Wing clean</span></div>
+  </div>
+</section>
+<section class="overlay" id="room" hidden><div class="modal">
+  <h2>Play Together</h2>
+  <p>Pick your cars in the garage. Both drivers go to the grid. The host picks the race.</p>
+  <button class="gold" id="create">Create room</button>
+  <div class="row"><input id="code" maxlength="5" aria-label="Room code" placeholder="CODE"><button id="join">Join room</button></div>
+  <p role="status" id="roomError"></p>
+  <button id="cancel">Back</button>
+</div></section>
+<section class="overlay" id="settings" hidden><div class="modal">
+  <h2 id="settingsTitle"></h2>
+  <p id="summary"></p><div id="standings"></div>
+  <div class="row"><button class="quality" id="quality2"></button><button id="sound">Sound on</button></div>
+  <button id="resume" class="gold">Resume</button>
+  <button id="reset">Back to garage</button>
+</div></section>
+<section id="results" hidden>
+  <div id="confetti"></div>
+  <h2>Good race!</h2>
+  <div id="finish"></div><p id="record"></p>
+  <button class="gold" id="again">Race again</button>
+</section>
+<script type="module" src="./vegas-24.js"></script>
+</body></html>

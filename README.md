@@ -10,7 +10,18 @@ npm start
 Then open `http://localhost:8080`. Railway deploys the same Node server (`Dockerfile`) on `$PORT`.
 
 ## Play together
-Reusable WebSocket rooms live at `/play`. Rail City 3D and Crash Test 3D are wired; other games can reuse `shared/play-together.js`.
+Reusable WebSocket rooms live at `/play`. Vegas 24, Race City 3D, Rail City 3D and Crash Test 3D use `shared/play-together.js`.
+
+### Vegas 24
+Open [the garage](games/vegas-24.html) and pick a team, paint color, number and car class. Quick Race runs for five laps. In Vegas 24, one minute of play advances the race clock one hour.
+
+- Walk with the arrows, WASD or touch stick. Use the action buttons or E to get in the car. Hold up, W or Gas to reach the grid.
+- The car follows the bend. Move left or right to pass, tuck in behind another car to draft and save fuel, and brake with down, S or Space.
+- Press P or tap Pit stop to request service. The crew calls you in automatically for a driver change after three minutes. Choose who drives next. While your teammate races, watch, visit the van or skip ahead in solo play.
+- For two players, create a room in the garage. The other driver joins with the code. Both drivers go to the grid. The host runs the clock, ten AI cars and both player cars.
+- Run `npm run test:vegas24` with Chrome or Chromium installed. Set `CHROME` for a custom executable, `VEGAS_SHOTS` for a screenshot directory and `VEGAS_CARD=1` to refresh the arcade thumbnail.
+
+The fixed-step physics, AI, pit stops and HUD data are in `games/vegas-24-kit.js`. Track geometry and racing lines live in `games/vegas-24-oval.js`.
 
 ## Add a game
 1. Drop `games/<name>.html` in the repo.

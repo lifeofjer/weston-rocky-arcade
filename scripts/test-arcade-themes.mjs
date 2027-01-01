@@ -81,6 +81,7 @@ const EXPECTED = [
   'games/train-crash-3d.html',
   'games/rail-city-3d.html?v=play19',
   'games/crash-test-3d.html?v=play9',
+  'games/vegas-24.html?v=oval1',
   'games/race-city-3d.html?v=race10',
   'games/cat-life-city-3d.html?v=cat5',
   'games/cat-airplane-pilot-3d.html?v=air1',
@@ -159,7 +160,7 @@ for (const theme of THEMES) {
     const url = `http://127.0.0.1:${PORT}/?theme=${theme.q}`;
     await page.goto(url, { waitUntil: 'networkidle0', timeout: 30000 });
     await page.waitForSelector('a.card');
-    await page.waitForFunction(() => document.querySelectorAll('a.card:not(.soon) .age6-badge').length >= 15);
+    await page.waitForFunction(() => document.querySelectorAll('a.card:not(.soon) .age6-badge').length >= 16);
     if (theme.expect !== 'none') {
       await page.waitForSelector('.arcade-banner');
     }
@@ -168,13 +169,13 @@ for (const theme of THEMES) {
     const tag = `${theme.q}@${vp.name}`;
     check(logs.length === 0, `${tag} no console errors (${logs.join(' | ') || 'none'})`);
     check(info.theme === theme.expect, `${tag} data-arcade-theme=${info.theme}`);
-    check(info.cardCount === 16, `${tag} 16 cards (got ${info.cardCount})`);
-    check(info.playable === 15, `${tag} 15 playable cards`);
+    check(info.cardCount === EXPECTED.length + 1, `${tag} 17 cards (got ${info.cardCount})`);
+    check(info.playable === EXPECTED.length, `${tag} 16 playable cards`);
     check(info.soon === 1, `${tag} 1 coming-soon card`);
-    check(info.badges === 15, `${tag} 6+ badge on every playable card (${info.badges})`);
+    check(info.badges === EXPECTED.length, `${tag} 6+ badge on every playable card (${info.badges})`);
     check(info.grid === 'grid', `${tag} grid layout`);
     check(info.title.includes('WESTON') && info.title.includes('ARCADE'), `${tag} title intact`);
-    check(JSON.stringify(info.hrefs) === JSON.stringify(EXPECTED), `${tag} game card hrefs unchanged`);
+    check(JSON.stringify(info.hrefs) === JSON.stringify(EXPECTED), `${tag} game card hrefs match catalog`);
     check(info.balloonCount === 0, `${tag} no balloons`);
     if (theme.banner) {
       check(info.banner === theme.banner, `${tag} banner "${info.banner}"`);
